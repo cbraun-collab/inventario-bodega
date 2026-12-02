@@ -327,7 +327,7 @@
           <div class="card-title">↩️ Registrar Devolución</div>
           <div class="info-box naranja">Cada devolución se registra contra la <b>entrega (EGR)</b> con que el material salió a la obra: así vuelve al stock al mismo valor y el costo sale de la obra.</div>
           <div class="field-row">
-            <div class="field"><label>Código de obra de origen</label><input type="text" id="dev-obra" list="dev-obras" placeholder="Escribe parte del código o del nombre…" autocomplete="off" oninput="elegirObraDevolucion()"><datalist id="dev-obras"></datalist><div id="dev-obra-nombre" style="font-size:12px;color:var(--texto-sec);margin-top:3px;"></div></div>
+            <div class="field"><label>Código de obra de origen</label><select id="dev-obra" onchange="elegirObraDevolucion()"><option value="">— Elige la obra habilitada —</option></select><div id="dev-obra-nombre" style="font-size:12px;color:var(--texto-sec);margin-top:3px;"></div></div>
             <div class="field"><label>Responsable</label><input type="text" id="dev-responsable" placeholder="Nombre"></div>
           </div>
           <div id="dev-egr-box" class="field">
@@ -1508,7 +1508,8 @@
     window[cb] = (r) => {
       delete window[cb]; const el = document.getElementById(cb); if (el) el.remove();
       obrasVigentes = (r && r.data) || [];
-      document.getElementById('dev-obras').innerHTML = obrasVigentes.map(o => '<option value="' + o.codigo + '">' + o.codigo + ' · ' + String(o.nombre).replace(/[<>"]/g, '') + '</option>').join('');
+      const selO = document.getElementById('dev-obra'), prevO = selO.value;
+      selO.innerHTML = '<option value="">— Elige la obra habilitada —</option>' + obrasVigentes.map(o => '<option value="' + o.codigo + '">' + o.codigo + ' · ' + String(o.nombre).replace(/[<>"]/g, '') + '</option>').join(''); selO.value = prevO;
     };
     const sc = document.createElement('script'); sc.id = cb;
     sc.src = CONFIG.COMPRAS_URL + '?action=obrasVigentes&callback=' + cb;
