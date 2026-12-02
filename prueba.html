@@ -325,7 +325,19 @@
       <div id="devolucion-form">
         <div class="card">
           <div class="card-title">↩️ Registrar Devolución</div>
-          <div class="info-box naranja">Registre la devolución de materiales desde obra a bodega.</div>
+          <div class="info-box naranja">Cada devolución se registra contra la <b>entrega (EGR)</b> con que el material salió a la obra: así vuelve al stock al mismo valor y el costo sale de la obra.</div>
+          <div class="field-row">
+            <div class="field"><label>Código de obra de origen</label><input type="text" id="dev-obra" list="dev-obras" placeholder="Escribe parte del código o del nombre…" autocomplete="off" oninput="elegirObraDevolucion()"><datalist id="dev-obras"></datalist><div id="dev-obra-nombre" style="font-size:12px;color:var(--texto-sec);margin-top:3px;"></div></div>
+            <div class="field"><label>Responsable</label><input type="text" id="dev-responsable" placeholder="Nombre"></div>
+          </div>
+          <div id="dev-egr-box" class="field">
+            <label>Entregas a esa obra con material por devolver *</label>
+            <input type="text" id="dev-egr-filtro" placeholder="Filtrar por código, descripción o N° de requisición…" oninput="pintarEntregasObra()" autocomplete="off">
+            <div id="dev-egr-lista" style="max-height:260px;overflow:auto;margin-top:6px;"><div style="color:#888;font-size:13px;">Elige primero el código de obra.</div></div>
+            <div id="dev-egr-sel" class="info-box verde" style="display:none;margin-top:8px;"></div>
+          </div>
+          <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0 10px;"><input type="checkbox" id="dev-sin-egr" onchange="cambiarModoDevolucion()"> Material entregado antes del sistema (no tiene EGR)</label>
+          <div id="dev-art-box" style="display:none;">
           <div class="field">
             <label>Artículo *</label>
             <div style="display:flex;gap:8px;">
@@ -339,13 +351,10 @@
             <strong id="dev-info-nombre"></strong><br>
             <span id="dev-info-cod" style="font-family:monospace;font-size:11px;"></span> | Stock: <strong id="dev-info-stock"></strong> <span id="dev-info-unidad"></span>
           </div>
+          </div>
           <div class="field-row">
             <div class="field"><label>Cantidad *</label><input type="number" id="dev-cantidad" min="1" placeholder="0" style="font-size:20px;font-weight:700;text-align:center;"></div>
             <div class="field"><label>Fecha</label><input type="date" id="dev-fecha"></div>
-          </div>
-          <div class="field-row">
-            <div class="field"><label>Código de obra de origen</label><input type="text" id="dev-obra" list="dev-obras" placeholder="Escribe parte del código o del nombre…" autocomplete="off" oninput="elegirObraDevolucion()"><datalist id="dev-obras"></datalist><div id="dev-obra-nombre" style="font-size:12px;color:var(--texto-sec);margin-top:3px;"></div></div>
-            <div class="field"><label>Responsable</label><input type="text" id="dev-responsable" placeholder="Nombre"></div>
           </div>
           <div class="field">
             <label>Estado del material</label>
@@ -354,6 +363,7 @@
               <option value="Usado">🔶 Usado pero funcional</option>
               <option value="Dañado">❌ Dañado</option>
             </select>
+            <div style="font-size:12px;color:#666;margin-top:4px;">Bueno o usado vuelve al stock. Dañado queda registrado pero no suma stock y la obra mantiene el costo.</div>
           </div>
           <div class="field"><label>Observaciones</label><input type="text" id="dev-obs" placeholder="(opcional)"></div>
           <div class="field">
@@ -1340,6 +1350,9 @@
     const cod = document.getElementById('dev-articulo-cod').value;
     const cantidad = parseFloat(document.getElementById('dev-cantidad').value);
     const fecha = document.getElementById('dev-fecha').value;
+    const conEGR = !document.getElementById('dev-sin-egr').checked;
+    if (conEGR && !devSel) { toast('Elige la línea de entrega (EGR) que se devuelve', 'error'); return; }
+    if (conEGR && cantidad > devSel.pendiente) { toast('Esa entrega tiene ' + devSel.pendiente + ' ' + (devSel.unidad || '') + ' por devolver', 'error'); return; }
     if (!cod) { toast('Seleccione un artículo', 'error'); return; }
     if (!cantidad || cantidad <= 0) { toast('Ingrese una cantidad válida', 'error'); return; }
     if (!accessToken) { toast('Debe iniciar sesión', 'error'); return; }
@@ -1351,6 +1364,7 @@
       const articulo = inventario.find(a => a.cod === cod);
       const obraSel = obrasVigentes.find(o => o.codigo === document.getElementById('dev-obra').value.trim().toUpperCase());
       if (!obraSel) throw new Error('Elige el código de obra desde la lista (solo obras vigentes).');
+      if (!document.getElementById('dev-sin-egr').checked) { await guardarDevolucionEGR(obraSel, cantidad, fecha); return; }
       const obra = obraSel.codigo + ' ' + obraSel.nombre;
       const responsable = document.getElementById('dev-responsable').value;
       const estado = document.getElementById('dev-estado').value;
@@ -1391,6 +1405,97 @@
     document.getElementById('btn-guardar-devolucion').disabled = false;
     document.getElementById('btn-guardar-devolucion').innerHTML = '✅ Confirmar devolución';
     document.getElementById('dev-fecha').value = new Date().toISOString().split('T')[0];
+    devSel = null; devLineas = []; document.getElementById('dev-egr-filtro').value = '';
+    document.getElementById('dev-obra').dataset.cargada = '';
+    document.getElementById('dev-egr-sel').style.display = 'none';
+    document.getElementById('dev-egr-lista').innerHTML = '<div style="color:#888;font-size:13px;">Elige primero el código de obra.</div>';
+    document.getElementById('dev-sin-egr').checked = false; cambiarModoDevolucion();
+  }
+
+  // ═══════════════════════════════════════
+  //  DEVOLUCIÓN UNIDA A SU ORIGEN (02-12-2026)
+  //  La obra devuelve contra la entrega (EGR) con que el material salió. Control Compras registra la
+  //  devolución (DEVOLUCIONES_OBRA + movimiento ING en MOVIMIENTOS_BODEGA), salda préstamos pendientes y
+  //  el traspaso mensual devuelve el costo a bodega. Por eso aquí NO se suma a «Stock Nuevo»: Compras
+  //  calcula stock = Stock Nuevo + movimientos, y se contaría dos veces.
+  // ═══════════════════════════════════════
+  let devLineas = [], devSel = null;
+  function jsonpCompras(action, payload) {
+    return new Promise((ok, mal) => {
+      const cb = 'cbC' + Date.now() + Math.floor(Math.random() * 1000);
+      const sc = document.createElement('script'); sc.id = cb;
+      let t = null;
+      const limpiar = () => { clearTimeout(t); delete window[cb]; const el = document.getElementById(cb); if (el) el.remove(); };
+      t = setTimeout(() => { limpiar(); mal(new Error('Control Compras no respondió')); }, 30000);
+      window[cb] = r => { limpiar(); ok(r || {}); };
+      sc.onerror = () => { limpiar(); mal(new Error('No se pudo conectar con Control Compras')); };
+      sc.src = CONFIG.COMPRAS_URL + '?action=' + action + '&payload=' + encodeURIComponent(JSON.stringify(payload || {})) + '&callback=' + cb;
+      document.body.appendChild(sc);
+    });
+  }
+  function cambiarModoDevolucion() {
+    const sin = document.getElementById('dev-sin-egr').checked;
+    document.getElementById('dev-art-box').style.display = sin ? 'block' : 'none';
+    document.getElementById('dev-egr-box').style.display = sin ? 'none' : 'block';
+    if (sin) { devSel = null; document.getElementById('dev-egr-sel').style.display = 'none'; }
+  }
+  async function cargarEntregasObra(obra) {
+    const el = document.getElementById('dev-egr-lista');
+    el.innerHTML = '<div style="color:#888;font-size:13px;"><span class="spinner"></span> Buscando entregas a ' + escH(obra) + '…</div>';
+    devSel = null; document.getElementById('dev-egr-sel').style.display = 'none';
+    try {
+      const r = await jsonpCompras('entregasParaDevolucion', { obra: obra });
+      if (!r.ok) throw new Error(r.error || 'error');
+      devLineas = r.data || []; pintarEntregasObra();
+    } catch (e) { devLineas = []; el.innerHTML = '<div style="color:#c62828;font-size:13px;">' + escH(e.message) + '</div>'; }
+  }
+  function pintarEntregasObra() {
+    const el = document.getElementById('dev-egr-lista');
+    if (!devLineas.length) { el.innerHTML = '<div style="color:#888;font-size:13px;">No hay entregas a esta obra con material por devolver. Si el material salió antes del sistema, marca la casilla de abajo.</div>'; return; }
+    const f = document.getElementById('dev-egr-filtro').value.trim().toUpperCase();
+    const ls = devLineas.map((l, i) => Object.assign({ _i: i }, l)).filter(l => !f || (l.codigo + ' ' + l.descripcion + ' ' + l.nReq + ' ' + l.idEntrega).toUpperCase().indexOf(f) >= 0);
+    el.innerHTML = ls.map(l => '<div onclick="elegirLineaDev(' + l._i + ')" style="border:2px solid ' + (devSel && devSel === devLineas[l._i] ? '#f26522' : '#ddd') + ';border-radius:8px;padding:8px;margin-bottom:6px;cursor:pointer;background:#fff;">'
+      + '<b>' + escH(l.descripcion) + '</b><br><span style="font-family:monospace;font-size:11px;">' + escH(l.codigo) + '</span> · ' + escH(l.idEntrega) + ' del ' + escH(l.fecha) + ' · ' + escH(l.nReq)
+      + '<br><span style="font-size:12px;">Entregado ' + l.entregada + (l.devuelta ? ' · ya devuelto ' + l.devuelta : '') + ' · <b>por devolver ' + l.pendiente + ' ' + escH(l.unidad || '') + '</b>' + (l.recibidoPor ? ' · recibió ' + escH(l.recibidoPor) : '') + '</span></div>').join('')
+      || '<div style="color:#888;font-size:13px;">Nada coincide con el filtro.</div>';
+  }
+  function elegirLineaDev(i) {
+    devSel = devLineas[i]; if (!devSel) return;
+    document.getElementById('dev-articulo-cod').value = devSel.codigo;
+    document.getElementById('dev-articulo-nombre').value = devSel.descripcion;
+    const c = document.getElementById('dev-cantidad'); c.max = devSel.pendiente; if (!c.value || Number(c.value) > devSel.pendiente) c.value = devSel.pendiente;
+    const s = document.getElementById('dev-egr-sel'); s.style.display = 'block';
+    s.innerHTML = '↩️ Devuelve contra <b>' + escH(devSel.idEntrega) + '</b> (' + escH(devSel.nReq) + '): ' + escH(devSel.descripcion) + ' · máximo <b>' + devSel.pendiente + ' ' + escH(devSel.unidad || '') + '</b>';
+    pintarEntregasObra();
+  }
+  async function guardarDevolucionEGR(obraSel, cantidad, fecha) {
+    const btn = document.getElementById('btn-guardar-devolucion');
+    const usuario = usuarioInfo ? usuarioInfo.name : 'Usuario';
+    const estado = document.getElementById('dev-estado').value, responsable = document.getElementById('dev-responsable').value, obs = document.getElementById('dev-obs').value;
+    const l = devSel;
+    try {
+      const r = await jsonpCompras('registrarDevolucionObra', { idEntrega: l.idEntrega, items: [{ codigo: l.codigo, cantidad: cantidad }], estadoMaterial: estado, devueltoPor: responsable, usuario: usuario, observacion: obs });
+      if (!r.ok) throw new Error(r.error || 'Control Compras no guardó la devolución');
+      const nota = r.idDevolucion + ' contra ' + l.idEntrega + ' (' + l.nReq + ')' + (obs ? ' · ' + obs : '');
+      try {
+        await appendRow('DEVOLUCIONES', [fecha, l.codigo, l.descripcion, cantidad, l.unidad || 'UN', obraSel.codigo + ' ' + obraSel.nombre, responsable, estado, usuario, nota, new Date().toLocaleString('es-CL')]);
+        await appendRow('HISTORIAL', [fecha, l.descripcion, estado === 'Dañado' ? 'DEVOLUCION DAÑADA' : 'DEVOLUCION', cantidad, l.codigo, usuario, nota]);
+        if (devFotoBlob) await subirFoto(devFotoBlob, r.idDevolucion + '_' + l.codigo + '.jpg');
+      } catch (e2) { toast('La devolución quedó en Control Compras (' + r.idDevolucion + '), pero no se pudo anotar en el historial de esta app: ' + e2.message, 'error'); }
+      document.getElementById('devolucion-form').style.display = 'none';
+      const res = document.getElementById('devolucion-resultado'); res.style.display = 'block';
+      res.innerHTML = '<div class="upload-status success" style="background:#fff3ee;"><div class="upload-icon">✅</div>'
+        + '<div class="upload-msg">Devolución ' + escH(r.idDevolucion) + ' registrada</div>'
+        + '<div class="upload-sub">' + escH(l.descripcion) + ' · ' + cantidad + ' ' + escH(l.unidad || '') + ' contra ' + escH(l.idEntrega) + '<br>'
+        + (r.vuelveAStock ? 'Vuelve al stock y sale del costo de la obra en el traspaso del mes.' : 'Dañado: queda registrado, no suma stock y la obra mantiene el costo.')
+        + (r.prestamos && r.prestamos.length ? '<br>Saldó préstamo: ' + escH(r.prestamos.join(' · ')) + ' (queda reservado para la obra que prestó).' : '') + '</div></div>'
+        + '<button class="btn-primary btn-naranja" onclick="nuevaDevolucion()">+ Nueva devolución</button>'
+        + '<button class="btn-secondary" onclick="irAPaso(0)">← Volver al inicio</button>';
+      toast('✅ Devolución ' + r.idDevolucion + ' registrada', 'success');
+    } catch (e) {
+      toast('Error al guardar: ' + e.message, 'error');
+      btn.disabled = false; btn.innerHTML = '✅ Confirmar devolución';
+    }
   }
  
   // ═══════════════════════════════════════
@@ -1416,6 +1521,8 @@
     const o = obrasVigentes.find(x => x.codigo === cod);
     if (o) el.value = o.codigo;
     document.getElementById('dev-obra-nombre').textContent = o ? o.nombre : '';
+    if (o && el.dataset.cargada !== o.codigo) { el.dataset.cargada = o.codigo; cargarEntregasObra(o.codigo); }
+    if (!o && el.dataset.cargada) { el.dataset.cargada = ''; devLineas = []; devSel = null; pintarEntregasObra(); }
   }
 
   // ═══════════════════════════════════════
