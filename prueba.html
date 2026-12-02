@@ -397,12 +397,14 @@
       <div id="inv-seleccion-repisa">
         <div class="card">
           <div class="card-title">📋 Toma de Inventario</div>
-          <div class="info-box">Seleccione una repisa para comenzar a contar. Cada artículo se bloquea mientras lo cuenta para evitar conflictos entre usuarios.</div>
+          <div class="info-box">Varias tablets pueden contar a la vez: cada una toma una repisa distinta (queda reservada a su nombre) y cada conteo se guarda aparte. Si un material está en dos repisas, el stock contado es la suma. Mientras dura la toma, no registrar recepciones ni devoluciones.</div>
+          <div id="inv-toma-info" style="font-size:12px;color:var(--texto-sec);margin-bottom:8px;"></div>
           <div id="inv-admin-tools" style="display:none;">
             <div style="display:flex;gap:8px;margin-bottom:10px;">
               <input type="text" id="inv-nueva-repisa" placeholder="Nombre nueva repisa..." style="flex:1;padding:10px;border:1.5px solid var(--borde);border-radius:8px;font-size:14px;">
               <button onclick="crearNuevaRepisa()" style="background:var(--azul);color:white;border:none;padding:0 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">+ Crear</button>
             </div>
+            <button onclick="recalcularTotalesToma()" style="width:100%;margin-bottom:10px;background:#fff;color:var(--naranja);border:1.5px solid var(--naranja);padding:8px;border-radius:20px;font-size:12px;font-weight:600;cursor:pointer;">🧮 Recalcular stock contado de toda la toma (suma de ubicaciones)</button>
           </div>
           <div id="lista-repisas" style="margin-top:8px;">
             <div class="empty-state"><div class="empty-icon">🔄</div><p>Cargando repisas...</p></div>
@@ -439,8 +441,10 @@
             <div style="font-size:16px;font-weight:700;color:var(--azul);" id="inv-repisa-titulo">Repisa</div>
             <div style="font-size:12px;color:var(--texto-sec);" id="inv-repisa-progreso"></div>
           </div>
+          <button onclick="refrescarToma()" title="Ver lo que contaron las otras tablets" style="background:#fff;color:var(--azul);border:1px solid var(--borde);padding:8px 10px;border-radius:8px;font-size:12px;cursor:pointer;">🔄</button>
           <button id="btn-imprimir-qr" onclick="imprimirQRRepisa()" style="background:var(--naranja);color:white;border:none;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">🖨 QR</button>
         </div>
+        <div id="inv-reserva-info" style="font-size:12px;color:var(--naranja);background:#fff3ee;border-radius:8px;padding:6px 10px;margin-bottom:10px;"></div>
         <div id="lista-articulos-repisa"></div>
         <div style="margin-top:8px;padding:12px;background:var(--fondo);border-radius:10px;text-align:center;">
           <div style="font-size:12px;color:var(--texto-sec);margin-bottom:8px;">¿Artículo no aparece en esta repisa?</div>
@@ -571,6 +575,7 @@
   // ═══════════════════════════════════════
   function irAPaso(n) {
     if (pasoActual === 6 && n !== 6) detenerEscanerUbicar();
+    if (pasoActual === 5 && n !== 5 && repisaActual) volverARepisas();   // libera la repisa reservada
     document.getElementById('paso'+pasoActual).classList.remove('visible');
     const tabAnterior = document.getElementById('tab'+pasoActual);
     if (tabAnterior) tabAnterior.classList.remove('active');
@@ -581,7 +586,7 @@
     window.scrollTo(0,0);
     if (n === 1) filtrarInventario('');
     if (n === 4) cargarReportes();
-    if (n === 5) cargarRepisas();
+    if (n === 5) refrescarToma();
     if (n === 6) cargarUbicar();
     if (n === 3) cargarObrasVigentes();
   }
@@ -844,6 +849,9 @@
   // ═══════════════════════════════════════
   function cargarRepisas() {
     extraerRepisas();
+    const ti = document.getElementById('inv-toma-info');
+    if (ti) { let tb = ''; try { tb = localStorage.getItem('inv_tablet') || ''; } catch (e) {}
+      ti.innerHTML = 'Toma <b>' + tomaActual() + '</b> · ' + conteos.length + ' conteos registrados · esta tablet: <b>' + escH(tb || 'sin nombre') + '</b> (<a href="#" onclick="cambiarNombreTablet();return false;">cambiar</a>) · <a href="#" onclick="actualizarTodo();return false;">🔄 actualizar</a>'; }
     const cont = document.getElementById('lista-repisas');
     const adminTools = document.getElementById('inv-admin-tools');
     if (esAdmin) adminTools.style.display = 'block'; else adminTools.style.display = 'none';
@@ -857,13 +865,16 @@
  
     cont.innerHTML = '<div class="repisa-selector">'
       + repisas.map(r => {
-        const arts = inventario.filter(a => a.repisa === r);
-        const contados = arts.filter(a => a.estado === 'OK' || a.estado === 'DIFERENCIA').length;
+        const arts = articulosDeRepisa(r);
+        const contados = arts.filter(a => conteoEnRepisa(a.cod, r).length).length;
+        const res = reservaActiva(r);
+        const quien = res ? (miReserva && res.id === miReserva.id ? '🔒 la cuentas tú' : '🔒 ' + escH(res.usuario) + ' · ' + escH(res.tablet)) : '';
         const pct = arts.length > 0 ? Math.round(contados/arts.length*100) : 0;
         const color = pct === 100 ? 'var(--verde)' : pct > 0 ? 'var(--naranja)' : 'var(--texto-sec)';
         return '<div class="repisa-btn" onclick="abrirRepisa(\'' + r + '\')">'
           + '<div class="repisa-nombre">📦 ' + r + '</div>'
           + '<div class="repisa-contado" style="color:' + color + '">' + contados + '/' + arts.length + ' contados</div>'
+          + (quien ? '<div style="font-size:11px;color:var(--naranja);font-weight:600;margin-top:3px;">' + quien + '</div>' : '')
           + '<div style="height:4px;background:#eee;border-radius:2px;margin-top:6px;"><div style="height:100%;width:' + pct + '%;background:' + color + ';border-radius:2px;"></div></div>'
           + '</div>';
       }).join('')
@@ -885,16 +896,20 @@
     toast('✅ Repisa "' + nombre + '" creada', 'success');
   }
  
-  function abrirRepisa(repisa) {
+  async function abrirRepisa(repisa) {
+    try { if (!(await tomarRepisa(repisa))) { cargarRepisas(); return; } }
+    catch (e) { toast('No se pudo reservar la repisa: ' + e.message, 'error'); return; }
     repisaActual = repisa;
-    articulosRepisa = inventario.filter(a => a.repisa === repisa);
+    articulosRepisa = articulosDeRepisa(repisa);
     document.getElementById('inv-seleccion-repisa').style.display = 'none';
     document.getElementById('inv-vista-repisa').style.display = 'block';
     document.getElementById('inv-repisa-titulo').textContent = '📦 ' + repisa;
     renderizarArticulosRepisa();
+    pintarReserva();
   }
  
   function volverARepisas() {
+    liberarRepisa().then(() => cargarConteos()).then(() => cargarRepisas()).catch(() => {});
     repisaActual = null;
     articulosRepisa = [];
     document.getElementById('inv-seleccion-repisa').style.display = 'block';
@@ -904,39 +919,29 @@
  
   function renderizarArticulosRepisa() {
     const cont = document.getElementById('lista-articulos-repisa');
-    const contados = articulosRepisa.filter(a => a.estado === 'OK' || a.estado === 'DIFERENCIA').length;
-    document.getElementById('inv-repisa-progreso').textContent = contados + '/' + articulosRepisa.length + ' artículos contados';
- 
+    const contados = articulosRepisa.filter(a => conteoEnRepisa(a.cod, repisaActual).length).length;
+    document.getElementById('inv-repisa-progreso').textContent = contados + '/' + articulosRepisa.length + ' artículos contados en esta repisa';
     if (articulosRepisa.length === 0) {
       cont.innerHTML = '<div class="empty-state"><div class="empty-icon">📭</div><p>No hay artículos en esta repisa</p></div>';
       return;
     }
- 
-    const ahora = new Date();
     cont.innerHTML = articulosRepisa.map(a => {
-      const stock = a.stockNuevo || a.stockAnterior;
-      const bloqueado = a.bloqPor && a.bloqPor !== '' && a.bloqFecha && new Date(a.bloqFecha) > ahora && a.bloqPor !== (usuarioInfo ? usuarioInfo.name : '');
-      const estadoClase = a.estado === 'OK' ? 'contado' : a.estado === 'DIFERENCIA' ? 'diferencia' : '';
-      const estadoLabel = bloqueado ? '<span class="art-inv-estado bloqueado">🔒 ' + a.bloqPor + '</span>'
-        : a.estado === 'OK' ? '<span class="art-inv-estado contado">✓ Contado</span>'
-        : a.estado === 'DIFERENCIA' ? '<span class="art-inv-estado contado" style="background:#fff3ee;color:var(--naranja);">⚠ Diferencia</span>'
-        : '<span class="art-inv-estado pendiente">⏳ Pendiente</span>';
-      const btnContar = bloqueado ? '<button disabled style="background:#ccc;color:white;border:none;padding:8px 14px;border-radius:8px;font-size:12px;">Bloqueado</button>'
-        : '<button onclick="abrirModalContar(\'' + a.cod + '\')" style="background:var(--azul);color:white;border:none;padding:8px 14px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">'
-          + (a.estado === 'OK' || a.estado === 'DIFERENCIA' ? '✏️ Recontar' : '📊 Contar') + '</button>';
-      return '<div class="art-inv-card ' + estadoClase + '">'
-        + '<div class="art-inv-header">'
-        + '<div class="art-inv-info">'
-        + '<div class="articulo-codigo">' + a.cod + '</div>'
-        + '<div class="articulo-nombre">' + a.nombre + '</div>'
-        + '</div>' + estadoLabel + '</div>'
-        + '<div style="display:flex;justify-content:space-between;align-items:center;">'
+      const aqui = conteoEnRepisa(a.cod, repisaActual);
+      const cantAqui = aqui.reduce((x, c) => x + c.cantidad, 0);
+      const ubic = ultimosPorUbicacion(a.cod), total = totalContado(a.cod);
+      const otras = ubic.filter(c => c.repisa !== normRepisa(repisaActual));
+      const estadoLabel = aqui.length ? '<span class="art-inv-estado contado">✓ Contado aquí</span>' : '<span class="art-inv-estado pendiente">⏳ Pendiente</span>';
+      const btn = '<button onclick="abrirModalContar(\'' + a.cod + '\')" style="background:var(--azul);color:white;border:none;padding:8px 14px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">' + (aqui.length ? '✏️ Recontar' : '📊 Contar') + '</button>';
+      return '<div class="art-inv-card ' + (aqui.length ? 'contado' : '') + '">'
+        + '<div class="art-inv-header"><div class="art-inv-info"><div class="articulo-codigo">' + a.cod + '</div><div class="articulo-nombre">' + escH(a.nombre) + '</div></div>' + estadoLabel + '</div>'
+        + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">'
         + '<div style="font-size:12px;color:var(--texto-sec);">Stock anterior: <strong>' + a.stockAnterior + '</strong> ' + a.unidad
-          + (a.estado === 'OK' || a.estado === 'DIFERENCIA' ? ' → Contado: <strong style="color:var(--verde);">' + stock + '</strong>' : '') + '</div>'
-        + btnContar + '</div></div>';
+        + (aqui.length ? ' · aquí: <strong style="color:var(--verde);">' + cantAqui + '</strong>' : '')
+        + (otras.length ? '<br>Otras ubicaciones: ' + otras.map(c => c.repisa + (c.nivel ? '-' + c.nivel : '') + ': ' + c.cantidad + ' (' + escH(c.tablet) + ')').join(', ') + ' · <b>total ' + total + '</b>' : '')
+        + '</div>' + btn + '</div></div>';
     }).join('');
   }
- 
+
   // ═══════════════════════════════════════
   //  MODAL CONTAR ARTÍCULO
   // ═══════════════════════════════════════
@@ -947,14 +952,16 @@
     contarFotoBlob = null;
     document.getElementById('modal-contar-body').innerHTML =
       '<div style="font-family:monospace;font-size:11px;color:var(--texto-sec);margin-bottom:12px;">' + a.cod + '</div>'
-      + '<div class="info-box">Stock anterior registrado: <strong>' + a.stockAnterior + ' ' + a.unidad + '</strong></div>'
+      + '<div class="info-box">Stock anterior registrado: <strong>' + a.stockAnterior + ' ' + a.unidad + '</strong>'
+      + (ultimosPorUbicacion(a.cod).length ? '<br>Ya contado en: ' + ultimosPorUbicacion(a.cod).map(c => c.repisa + (c.nivel ? '-' + c.nivel : '') + ' = ' + c.cantidad).join(', ') + ' (total ' + totalContado(a.cod) + '). Lo que cuentes aquí <b>reemplaza</b> el conteo de esta misma repisa y nivel, y <b>se suma</b> a las demás ubicaciones.' : '')
+      + '</div>'
       + '<div class="field"><label>Cantidad contada *</label>'
-      + '<input type="number" id="contar-cantidad" min="0" placeholder="0" style="font-size:26px;font-weight:700;text-align:center;border:2px solid var(--azul);" value="' + (a.stockNuevo || '') + '">'
+      + '<input type="number" id="contar-cantidad" min="0" placeholder="0" style="font-size:26px;font-weight:700;text-align:center;border:2px solid var(--azul);" value="' + (conteoEnRepisa(a.cod, repisaActual || a.repisa).filter(c => c.nivel === normNivel(a.nivelRepisa)).map(c => c.cantidad)[0] ?? '') + '">'
       + '</div>'
       + (repisaActual ? '<div class="info-box" style="margin-bottom:10px;">📦 Repisa: <strong>' + repisaActual + '</strong> — <span onclick="mostrarCambioRepisaManual(this)" style="text-decoration:underline;cursor:pointer;color:var(--azul);">cambiar</span></div>'
         + '<div class="field-row" id="contar-repisa-manual" style="display:none;">'
-        + '<div class="field"><label>Repisa</label><input type="text" id="contar-repisa" placeholder="Ej: R-01" value="' + (a.repisa || repisaActual || '') + '"></div>'
-        + '<div class="field"><label>Nivel</label><input type="text" id="contar-nivel" placeholder="Ej: A" value="' + (a.nivelRepisa || '') + '"></div>'
+        + '<div class="field"><label>Repisa</label><input type="text" id="contar-repisa" placeholder="Ej: R-01" value="' + (repisaActual || a.repisa || '') + '"></div>'
+        + '<div class="field"><label>Nivel</label><input type="text" id="contar-nivel" placeholder="Ej: A" value="' + (normRepisa(a.repisa) === normRepisa(repisaActual) ? (a.nivelRepisa || '') : '') + '"></div>'
         + '</div>'
         : '<div class="field-row">'
         + '<div class="field"><label>Repisa</label><input type="text" id="contar-repisa" placeholder="Ej: R-01" value="' + (a.repisa || '') + '"></div>'
@@ -988,7 +995,9 @@
     document.getElementById('contar-foto-preview').innerHTML = '<img src="' + url + '">';
   }
  
+  let guardandoConteo = false;
   async function confirmarConteo(cod) {
+    if (guardandoConteo) return;
     const cantidadEl = document.getElementById('contar-cantidad');
     const cantidad = parseFloat(cantidadEl ? cantidadEl.value : '');
     if (isNaN(cantidad) || cantidad < 0) { toast('Ingrese una cantidad válida', 'error'); return; }
@@ -996,60 +1005,61 @@
     if (!a) return;
     const repisaInput = document.getElementById('contar-repisa');
     const nivelInput = document.getElementById('contar-nivel');
-    const repisa = repisaInput ? repisaInput.value.trim() : (repisaActual || a.repisa);
-    const nivel = nivelInput ? nivelInput.value.trim() : a.nivelRepisa;
+    const repisa = normRepisa((repisaInput && repisaInput.value.trim()) || repisaActual || a.repisa);
+    const nivel = normNivel((nivelInput && nivelInput.value.trim()) || a.nivelRepisa);
+    if (!repisa) { toast('Indique la repisa donde contó el artículo', 'error'); return; }
     const usuario = usuarioInfo ? usuarioInfo.name : 'Usuario';
+    const tablet = nombreTablet();
     const fecha = new Date();
     const fechaStr = fecha.toLocaleDateString('es-CL') + ' ' + fecha.toLocaleTimeString('es-CL', {hour:'2-digit',minute:'2-digit'});
-    const diferencia = cantidad - a.stockAnterior;
-    const estado = diferencia === 0 ? 'OK' : 'DIFERENCIA';
-    const difPct = a.stockAnterior > 0 ? Math.round((diferencia/a.stockAnterior)*100) + '%' : (cantidad > 0 ? '100%' : '0%');
- 
+    guardandoConteo = true;
     try {
+      // la repisa debe seguir siendo de esta tablet (o estar libre si se cuenta fuera de una repisa abierta)
+      await cargarConteos();
+      const res = reservaActiva(repisa);
+      if (res && !(miReserva && res.id === miReserva.id) && !(res.usuario === usuario && res.tablet === tablet)) {
+        toast('La repisa ' + repisa + ' la está contando ' + res.usuario + ' (' + res.tablet + '). No se guardó.', 'error'); return;
+      }
+      const id = 'C-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      await appendRaw('CONTEOS', [[id, isoAhora(), tomaActual(), cod, a.nombre, repisa, nivel, cantidad, usuario, tablet, '']]);
+      await cargarConteos();   // incluye lo que contaron las otras tablets hasta este momento
+      const ubic = ultimosPorUbicacion(cod);
+      const total = totalContado(cod);
+      const diferencia = total - a.stockAnterior;
+      const estado = diferencia === 0 ? 'OK' : 'DIFERENCIA';
+      const difPct = a.stockAnterior > 0 ? Math.round((diferencia/a.stockAnterior)*100) + '%' : (total > 0 ? '100%' : '0%');
       const updates = [
-        { range: 'INVENTARIO!I' + a.rowNum, values: [[cantidad]] },
+        { range: 'INVENTARIO!I' + a.rowNum, values: [[total]] },
         { range: 'INVENTARIO!N' + a.rowNum, values: [[usuario]] },
         { range: 'INVENTARIO!P' + a.rowNum, values: [[fechaStr]] },
         { range: 'INVENTARIO!Q' + a.rowNum, values: [[difPct]] },
         { range: 'INVENTARIO!R' + a.rowNum, values: [[estado]] },
       ];
-      if (repisa) updates.push({ range: 'INVENTARIO!F' + a.rowNum, values: [[repisa]] });
-      if (nivel) updates.push({ range: 'INVENTARIO!G' + a.rowNum, values: [[nivel]] });
- 
+      // la ubicación del artículo solo se completa si no tenía (si está en varias repisas, se ven en CONTEOS)
+      if (!a.repisa) updates.push({ range: 'INVENTARIO!F' + a.rowNum + ':G' + a.rowNum, values: [[repisa, nivel]] });
       await batchUpdate(updates);
-      await appendRow('HISTORIAL', [fechaStr, a.nombre, 'CONTEO', cantidad, cod, usuario, 'Stock ant: ' + a.stockAnterior + ' | Dif: ' + diferencia]);
+      const detalleUbic = ubic.map(c => c.repisa + (c.nivel ? '-' + c.nivel : '') + '=' + c.cantidad).join(', ');
+      await appendRow('HISTORIAL', [fechaStr, a.nombre, 'CONTEO', cantidad, cod, usuario, 'En ' + repisa + (nivel ? '-' + nivel : '') + ' (' + tablet + ') · total contado ' + total + ' [' + detalleUbic + '] | Stock ant: ' + a.stockAnterior + ' | Dif: ' + diferencia]);
       if (diferencia !== 0) {
-        await appendRow('LOG_DIFERENCIAS', [fechaStr, cod, a.nombre, a.stockAnterior, cantidad, diferencia, difPct, usuario, '', estado, '']);
+        await appendRow('LOG_DIFERENCIAS', [fechaStr, cod, a.nombre, a.stockAnterior, total, diferencia, difPct, usuario, '', estado, 'Ubicaciones: ' + detalleUbic]);
       }
       if (contarFotoBlob) {
         const fotoNombre = 'INV_' + cod + '_' + fecha.toISOString().split('T')[0].replace(/-/g,'') + '.jpg';
         const fotoRes = await subirFoto(contarFotoBlob, fotoNombre);
-        if (fotoRes && fotoRes.id) {
-          await updateCell('INVENTARIO!M' + a.rowNum, 'https://drive.google.com/file/d/' + fotoRes.id);
-        }
+        if (fotoRes && fotoRes.id) await updateCell('INVENTARIO!M' + a.rowNum, 'https://drive.google.com/file/d/' + fotoRes.id);
       }
- 
-      // Actualizar local
-      a.stockNuevo = cantidad;
-      a.estado = estado;
-      a.diferencia = difPct;
-      a.contabilizado = usuario;
-      a.fechaInv = fechaStr;
-      if (repisa) a.repisa = repisa;
-      if (nivel) a.nivelRepisa = nivel;
-      a.bloqPor = '';
-      a.bloqFecha = '';
- 
+      a.stockNuevo = total; a.estado = estado; a.diferencia = difPct; a.contabilizado = usuario; a.fechaInv = fechaStr;
+      if (!a.repisa) { a.repisa = repisa; a.nivelRepisa = nivel; }
+      renovarReserva();
       cerrarModal('modal-contar');
       actualizarStats();
-      if (repisaActual) renderizarArticulosRepisa();
-      else cargarRepisas();
-      toast(estado === 'OK' ? '✅ Conteo OK — sin diferencias' : '⚠️ Diferencia de ' + diferencia + ' ' + a.unidad, estado === 'OK' ? 'success' : '');
+      if (repisaActual) { articulosRepisa = articulosDeRepisa(repisaActual); renderizarArticulosRepisa(); } else cargarRepisas();
+      toast((ubic.length > 1 ? 'Guardado. Total en ' + ubic.length + ' ubicaciones: ' + total + '. ' : 'Guardado. ') + (estado === 'OK' ? '✅ Sin diferencias' : '⚠️ Diferencia de ' + diferencia + ' ' + a.unidad), estado === 'OK' ? 'success' : '');
     } catch(e) {
       toast('Error al guardar: ' + e.message, 'error');
-    }
+    } finally { guardandoConteo = false; }
   }
- 
+
   // ═══════════════════════════════════════
   //  ESCÁNER INVENTARIO
   // ═══════════════════════════════════════
@@ -1259,6 +1269,7 @@
     if (!cod) { toast('Seleccione un artículo', 'error'); return; }
     if (!cantidad || cantidad <= 0) { toast('Ingrese una cantidad válida', 'error'); return; }
     if (!accessToken) { toast('Debe iniciar sesión', 'error'); return; }
+    if (!(await hayTomaEnCurso())) return;
     const btn = document.getElementById('btn-guardar-recepcion');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> Guardando...';
@@ -1332,6 +1343,7 @@
     if (!cod) { toast('Seleccione un artículo', 'error'); return; }
     if (!cantidad || cantidad <= 0) { toast('Ingrese una cantidad válida', 'error'); return; }
     if (!accessToken) { toast('Debe iniciar sesión', 'error'); return; }
+    if (!(await hayTomaEnCurso())) return;
     const btn = document.getElementById('btn-guardar-devolucion');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> Guardando...';
@@ -1492,6 +1504,137 @@
     const c = prompt('Código del artículo (ej. BRO004):');
     if (c) ubicarArticulo(c.trim().toUpperCase());
   }
+
+  // ═══════════════════════════════════════
+  //  TOMA DE INVENTARIO CON VARIAS TABLETS (02-12-2026)
+  //  · Cada conteo es una fila en CONTEOS (artículo, repisa, nivel, cantidad, tablet): agregar filas no choca entre tablets.
+  //  · Stock contado = suma del último conteo de cada ubicación (recontar la misma ubicación reemplaza, otra ubicación suma).
+  //  · Cada repisa la cuenta una sola tablet: reserva en TOMA_REPISAS que vence a los 20 min sin actividad.
+  //  · Antes de grabar se vuelve a leer lo que contaron las demás.
+  // ═══════════════════════════════════════
+  const MIN_RESERVA = 20;
+  let conteos = [], tomaReservas = [], miReserva = null;
+  const tomaActual = () => { const d = new Date(); return 'TOMA-' + d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+  const isoAhora = (min) => new Date(Date.now() + (min || 0) * 60000).toISOString();
+  const horaDe = iso => { try { return new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+  const escH = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function nombreTablet() {
+    let t = ''; try { t = localStorage.getItem('inv_tablet') || ''; } catch (e) {}
+    if (!t) {
+      t = (prompt('Nombre de esta tablet (ej: Tablet 1). Sirve para saber quién cuenta cada repisa:', 'Tablet ' + (Math.floor(Math.random() * 90) + 10)) || 'Tablet').trim();
+      try { localStorage.setItem('inv_tablet', t); } catch (e) {}
+    }
+    return t;
+  }
+  function cambiarNombreTablet() { try { localStorage.removeItem('inv_tablet'); } catch (e) {} const t = nombreTablet(); toast('Esta tablet ahora se llama «' + t + '»', 'success'); cargarRepisas(); }
+  async function leerRango(rango) {
+    const url = 'https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.SHEET_ID + '/values/' + encodeURIComponent(rango) + '?valueRenderOption=UNFORMATTED_VALUE';
+    const r = await fetch(url, { headers: { Authorization: 'Bearer ' + accessToken } });
+    if (!r.ok) throw new Error('Error ' + r.status + ' al leer ' + rango);
+    return (await r.json()).values || [];
+  }
+  async function appendRaw(tab, filas) {
+    const url = 'https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.SHEET_ID + '/values/' + encodeURIComponent(tab + '!A1') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS';
+    const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ values: filas }) });
+    if (!r.ok) throw new Error('Error ' + r.status + ' al guardar en ' + tab + (r.status === 400 ? ' (¿existe la pestaña?)' : ''));
+    return r.json();
+  }
+  async function batchRaw(updates) {
+    const url = 'https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.SHEET_ID + '/values:batchUpdate';
+    const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ valueInputOption: 'RAW', data: updates }) });
+    if (!r.ok) throw new Error('Error ' + r.status + ' al actualizar');
+    return r.json();
+  }
+  async function cargarConteos() {
+    const t = tomaActual();
+    const [c, r] = await Promise.all([leerRango('CONTEOS!A2:K30000'), leerRango('TOMA_REPISAS!A2:G10000')]);
+    conteos = c.filter(x => x[2] === t && x[3]).map(x => ({ id: x[0], fecha: String(x[1] || ''), cod: String(x[3]).trim().toUpperCase(), repisa: normRepisa(x[5]), nivel: normNivel(x[6]), cantidad: Number(x[7]) || 0, usuario: x[8] || '', tablet: x[9] || '' }));
+    tomaReservas = r.map((x, i) => ({ id: x[0], toma: x[1], repisa: normRepisa(x[2]), usuario: x[3] || '', tablet: x[4] || '', desde: String(x[5] || ''), hasta: String(x[6] || ''), fila: i + 2 })).filter(x => x.toma === t);
+    if (miReserva) { const m = tomaReservas.find(x => x.id === miReserva.id); if (m) miReserva = m; }
+  }
+  function ultimosPorUbicacion(cod) {
+    const m = {};
+    conteos.filter(c => c.cod === String(cod).toUpperCase()).forEach(c => { const k = c.repisa + '|' + c.nivel; if (!m[k] || m[k].fecha < c.fecha) m[k] = c; });
+    return Object.values(m).sort((a, b) => (a.repisa + a.nivel) < (b.repisa + b.nivel) ? -1 : 1);
+  }
+  const totalContado = cod => ultimosPorUbicacion(cod).reduce((s, c) => s + c.cantidad, 0);
+  const conteoEnRepisa = (cod, repisa) => ultimosPorUbicacion(cod).filter(c => c.repisa === normRepisa(repisa));
+  function reservaActiva(repisa) {
+    const ahora = isoAhora();
+    return tomaReservas.filter(r => r.repisa === normRepisa(repisa) && r.hasta > ahora)
+      .sort((a, b) => a.desde < b.desde ? -1 : a.desde > b.desde ? 1 : (String(a.id) < String(b.id) ? -1 : 1))[0] || null;
+  }
+  async function tomarRepisa(repisa) {
+    const tablet = nombreTablet(), usuario = usuarioInfo ? usuarioInfo.name : 'Usuario';
+    await cargarConteos();
+    let r = reservaActiva(repisa);
+    if (r && r.usuario === usuario && r.tablet === tablet) { miReserva = r; await renovarReserva(); return true; }
+    if (r) { alert('La repisa ' + repisa + ' la está contando ' + r.usuario + ' (' + r.tablet + ') desde las ' + horaDe(r.desde) + '\nElige otra repisa. Si esa tablet ya terminó o se apagó, la repisa se libera sola a las ' + horaDe(r.hasta)); return false; }
+    const id = 'R-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    await appendRaw('TOMA_REPISAS', [[id, tomaActual(), normRepisa(repisa), usuario, tablet, isoAhora(), isoAhora(MIN_RESERVA)]]);
+    await cargarConteos();
+    r = reservaActiva(repisa);
+    if (!r || r.id !== id) {   // otra tablet la tomó al mismo tiempo: gana la primera, la nuestra se libera
+      const mia = tomaReservas.find(x => x.id === id);
+      if (mia) await batchRaw([{ range: 'TOMA_REPISAS!G' + mia.fila, values: [[isoAhora()]] }]);
+      alert('La repisa ' + repisa + ' la tomó ' + (r ? r.usuario + ' (' + r.tablet + ')' : 'otra tablet') + ' un instante antes. Elige otra.');
+      return false;
+    }
+    miReserva = r;
+    return true;
+  }
+  async function renovarReserva() {
+    if (!miReserva) return;
+    miReserva.hasta = isoAhora(MIN_RESERVA);
+    try { await batchRaw([{ range: 'TOMA_REPISAS!G' + miReserva.fila, values: [[miReserva.hasta]] }]); } catch (e) { console.warn(e); }
+    pintarReserva();
+  }
+  async function liberarRepisa() {
+    if (!miReserva) return;
+    const r = miReserva; miReserva = null;
+    try { await batchRaw([{ range: 'TOMA_REPISAS!G' + r.fila, values: [[isoAhora()]] }]); } catch (e) { console.warn(e); }
+  }
+  function pintarReserva() {
+    const el = document.getElementById('inv-reserva-info'); if (!el) return;
+    el.innerHTML = miReserva ? '🔒 Esta repisa la cuentas tú (<b>' + escH(miReserva.tablet) + '</b>). Reservada hasta las ' + horaDe(miReserva.hasta) + '; se renueva con cada conteo. Al terminar, toca «Volver» para liberarla.' : '';
+  }
+  async function refrescarToma() {
+    cargarRepisas();
+    try { await cargarConteos(); } catch (e) { toast('No se pudo leer la toma: ' + e.message, 'error'); }
+    if (repisaActual) { articulosRepisa = articulosDeRepisa(repisaActual); renderizarArticulosRepisa(); pintarReserva(); } else cargarRepisas();
+  }
+  async function actualizarTodo() { await cargarInventario(); await refrescarToma(); }
+  function articulosDeRepisa(repisa) {
+    const R = normRepisa(repisa);
+    const cods = new Set(conteos.filter(c => c.repisa === R).map(c => c.cod));
+    return inventario.filter(a => normRepisa(a.repisa) === R || cods.has(String(a.cod).toUpperCase()));
+  }
+  async function hayTomaEnCurso() {
+    try { await cargarConteos(); } catch (e) { return true; }
+    const ahora = isoAhora();
+    const act = Array.from(new Set(tomaReservas.filter(r => r.hasta > ahora).map(r => r.repisa)));
+    if (!act.length) return true;
+    return confirm('Hay un conteo en curso (repisas: ' + act.join(', ') + ').\nSi registras este movimiento ahora, el conteo puede pisarlo. Lo recomendado es esperar a que termine.\n\n¿Registrar igual?');
+  }
+  async function recalcularTotalesToma() {
+    if (!esAdmin) { toast('Sin permisos de administrador', 'error'); return; }
+    await cargarConteos();
+    const cods = Array.from(new Set(conteos.map(c => c.cod)));
+    if (!cods.length) { toast('No hay conteos en ' + tomaActual(), 'error'); return; }
+    if (!confirm('Se escribirá en «Stock Nuevo» la suma contada de ' + cods.length + ' artículos de ' + tomaActual() + '. ¿Seguir?')) return;
+    const upd = [];
+    cods.forEach(cod => {
+      const a = inventario.find(x => String(x.cod).toUpperCase() === cod); if (!a) return;
+      const total = totalContado(cod), dif = total - a.stockAnterior;
+      upd.push({ range: 'INVENTARIO!I' + a.rowNum, values: [[total]] }, { range: 'INVENTARIO!R' + a.rowNum, values: [[dif === 0 ? 'OK' : 'DIFERENCIA']] });
+      a.stockNuevo = total; a.estado = dif === 0 ? 'OK' : 'DIFERENCIA';
+    });
+    for (let i = 0; i < upd.length; i += 400) await batchUpdate(upd.slice(i, i + 400));
+    toast('✅ Totales recalculados: ' + (upd.length / 2) + ' artículos', 'success');
+    actualizarStats(); cargarRepisas();
+  }
+
+  window.addEventListener('pagehide', () => { if (miReserva && accessToken) { try { fetch('https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.SHEET_ID + '/values:batchUpdate', { method: 'POST', keepalive: true, headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ valueInputOption: 'RAW', data: [{ range: 'TOMA_REPISAS!G' + miReserva.fila, values: [[new Date().toISOString()]] }] }) }); } catch (e) {} } });
 
   // ═══════════════════════════════════════
   //  API SHEETS
