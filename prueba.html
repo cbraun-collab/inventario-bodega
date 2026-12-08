@@ -539,7 +539,7 @@
     COMPRAS_URL: 'https://script.google.com/macros/s/AKfycby0wKlgzb6Lg93HfSMGD6eiaavq_VEwNLfWvauHTrOLj9RQZTBFnjATJO7vCEXh4Ea62Q/exec', // Control Compras PRUEBAS (obras vigentes)
     FOLDER_FOTOS: '1Wkbedttq-fR8M7jO10Ap2mZc_UNsnMw4',
     APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyjz4g626DN2Vo6Q93-FYHn_tZZHVqiDtY_zGpZ9DjtYtehK8BwW4i_KqMmZMA6OJDD/exec',
-    SCOPES: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file'
+    SCOPES: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file openid email' // email: Control Compras verifica la cuenta (08-12-2026)
   };
  
   // ═══════════════════════════════════════
@@ -1429,7 +1429,8 @@
       t = setTimeout(() => { limpiar(); mal(new Error('Control Compras no respondió')); }, 30000);
       window[cb] = r => { limpiar(); ok(r || {}); };
       sc.onerror = () => { limpiar(); mal(new Error('No se pudo conectar con Control Compras')); };
-      sc.src = CONFIG.COMPRAS_URL + '?action=' + action + '&payload=' + encodeURIComponent(JSON.stringify(payload || {})) + '&callback=' + cb;
+      // Control Compras exige el token de Google de la sesión (cuenta @senercom.cl), 08-12-2026
+      sc.src = CONFIG.COMPRAS_URL + '?action=' + action + '&payload=' + encodeURIComponent(JSON.stringify(Object.assign({}, payload || {}, { token: accessToken || '' }))) + '&callback=' + cb;
       document.body.appendChild(sc);
     });
   }
