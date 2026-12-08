@@ -538,7 +538,7 @@
     SHEET_ID: '1zqENFcYCXxA12YLW0ThWoKjL4byZnnWN7_NGkdAM06Y', // PRUEBAS: copia «Inventario Bodega SENERCOM (PRUEBAS app)», no es el real
     COMPRAS_URL: 'https://script.google.com/macros/s/AKfycby0wKlgzb6Lg93HfSMGD6eiaavq_VEwNLfWvauHTrOLj9RQZTBFnjATJO7vCEXh4Ea62Q/exec', // Control Compras PRUEBAS (obras vigentes)
     FOLDER_FOTOS: '1Wkbedttq-fR8M7jO10Ap2mZc_UNsnMw4',
-    APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyjz4g626DN2Vo6Q93-FYHn_tZZHVqiDtY_zGpZ9DjtYtehK8BwW4i_KqMmZMA6OJDD/exec',
+    APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbzG0OSbSf85Iu4axEvsYqKW-NUI6_JsEBXMmxzsL7xK64-pVbE46mk2mI55wE76ZAI7/exec', // PRUEBAS @4: exige sesión @senercom.cl (08-12-2026). La real sigue en @3
     SCOPES: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file openid email' // email: Control Compras verifica la cuenta (08-12-2026)
   };
  
@@ -1931,9 +1931,10 @@
     const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ accion, ...datos })
+      body: JSON.stringify({ accion, ...datos, token: accessToken || '' }) // el servidor verifica la sesión
     });
     const json = await res.json();
+    if (!json.ok && /^ACCESO:/.test(String(json.error || ''))) throw new Error(String(json.error).replace(/^ACCESO:\s*/, '') + ' (Salir y volver a entrar.)');
     if (!json.ok) throw new Error(json.error || 'Error en IA');
     return json.data;
   }
