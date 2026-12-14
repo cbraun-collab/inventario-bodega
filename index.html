@@ -111,6 +111,7 @@
     #toast.show{transform:translateX(-50%) translateY(0);}
     #toast.success{background:var(--verde);}
     #toast.error{background:var(--rojo);}
+    #toast.warning{background:#b7791f;}
     #offline-badge{display:none;background:var(--naranja);color:white;text-align:center;font-size:12px;padding:5px;font-weight:600;}
     body.offline #offline-badge{display:block;}
     .auth-row{display:flex;align-items:center;gap:10px;padding:10px 0;}
@@ -160,6 +161,16 @@
     .btn-secondary{color:var(--naranja);border-color:var(--naranja);border-radius:22px;}
     table th{background:var(--durazno)!important;color:var(--azul)!important;font-weight:600;}
     .stepper .grupo-menu{display:none;}
+    /* Estilo Defontana también en celular (08-12-2026): barra superior blanca y menú de pasos blanco con el activo en naranjo */
+    .app-header{background:#fff;color:var(--azul);border-bottom:1px solid var(--gris-b);box-shadow:none;}
+    .app-header .logo-header,.app-header img{filter:none!important;}
+    .header-sub{color:var(--gris-t);opacity:1;}
+    .stepper{background:#fff;border-bottom:1px solid var(--gris-b);}
+    .step-btn{color:var(--gris-t);}
+    .step-btn.done{color:var(--gris-t);}
+    .step-btn.active{color:var(--naranja);border-bottom-color:var(--naranja);background:var(--durazno-2);font-weight:600;}
+    #header-user{color:var(--gris-t)!important;}
+
     @media (min-width:900px){
       .app-header{background:#fff;color:var(--azul);border-bottom:1px solid var(--gris-b);box-shadow:none;}
       .app-header .logo-header,.app-header img{filter:none!important;}
@@ -175,6 +186,17 @@
       .main{flex:1;max-width:1100px;padding:18px 24px;margin:0;}
     }
   </style>
+<style>
+  .pie-lpdp{background:#fff;color:#6B7280;border-top:1px solid #E5E7EB;font-size:10.5px;text-align:center;padding:10px 16px 14px;line-height:1.5;}
+  #lpdp-banner{display:none;position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.5);align-items:flex-end;justify-content:center;}
+  #lpdp-banner .lpdp-caja{background:#fff;width:100%;max-width:620px;border-radius:16px 16px 0 0;padding:20px 20px 26px;max-height:85vh;overflow-y:auto;box-shadow:0 -4px 24px rgba(0,0,0,.18);font-family:inherit;}
+  #lpdp-banner h3{margin:0 0 12px;font-size:15px;color:#003B49;}
+  #lpdp-banner p{font-size:12.5px;color:#1F2937;line-height:1.6;margin:0 0 12px;}
+  #lpdp-banner label{display:flex;align-items:flex-start;gap:10px;cursor:pointer;background:#FDE3D8;border-radius:10px;padding:12px;margin-bottom:14px;font-size:13px;font-weight:600;color:#003B49;}
+  #lpdp-banner input{width:20px;height:20px;flex-shrink:0;accent-color:#CF4520;}
+  #lpdp-btn{width:100%;padding:13px;background:#CF4520;color:#fff;border:none;border-radius:22px;font-size:15px;font-weight:700;cursor:pointer;}
+  #lpdp-btn:disabled{background:#E5E7EB;color:#9CA3AF;cursor:not-allowed;}
+</style>
 </head>
 <body>
   <div id="offline-badge">📵 Sin conexión — los cambios se sincronizarán al reconectar</div>
@@ -184,9 +206,10 @@
     </div>
     <div style="flex:1">
       <div class="header-title">Inventario Bodega</div>
-      <div class="header-sub" id="header-sub-text">SENERCOM Limitada</div>
+      <div class="header-sub" id="header-sub-text">PWA-ADQ-001 REV 0 · 03-12-2026 · SENERCOM Limitada</div>
     </div>
     <div id="header-user" style="font-size:11px;color:rgba(255,255,255,0.7);text-align:right;"></div>
+    <a id="header-quien" href="#" onclick="pedirQuien(true);return false;" style="display:none;font-size:11px;text-align:right;margin-left:8px;color:var(--naranja);"></a>
   </header>
  
   <div class="cuerpo">
@@ -198,6 +221,7 @@
     <button class="step-btn" onclick="irAPaso(2)" id="tab2"><span class="step-icon">📥</span><span>Parte de Entrada</span></button>
     <button class="step-btn" onclick="irAPaso(3)" id="tab3"><span class="step-icon">↩️</span><span>Devolución</span></button>
     <button class="step-btn" onclick="irAPaso(5)" id="tab5"><span class="step-icon">📋</span><span>Cierres (conteo)</span></button>
+    <button class="step-btn" onclick="irAPaso(6)" id="tab6"><span class="step-icon">📍</span><span>Ubicar (repisa y nivel)</span></button>
     <div class="grupo-menu">📊 Informes</div>
     <button class="step-btn" onclick="irAPaso(4)" id="tab4"><span class="step-icon">📊</span><span>Mis Informes</span></button>
   </nav>
@@ -323,7 +347,19 @@
       <div id="devolucion-form">
         <div class="card">
           <div class="card-title">↩️ Registrar Devolución</div>
-          <div class="info-box naranja">Registre la devolución de materiales desde obra a bodega.</div>
+          <div class="info-box naranja">Cada devolución se registra contra la <b>entrega (EGR)</b> con que el material salió a la obra: así vuelve al stock al mismo valor y el costo sale de la obra.</div>
+          <div class="field-row">
+            <div class="field"><label>Código de obra de origen</label><select id="dev-obra" onchange="elegirObraDevolucion()"><option value="">— Elige la obra habilitada —</option></select><div id="dev-obra-nombre" style="font-size:12px;color:var(--texto-sec);margin-top:3px;"></div></div>
+            <div class="field"><label>Responsable</label><input type="text" id="dev-responsable" placeholder="Nombre"></div>
+          </div>
+          <div id="dev-egr-box" class="field">
+            <label>Entregas a esa obra con material por devolver *</label>
+            <input type="text" id="dev-egr-filtro" placeholder="Filtrar por código, descripción o N° de requisición…" oninput="pintarEntregasObra()" autocomplete="off">
+            <div id="dev-egr-lista" style="max-height:260px;overflow:auto;margin-top:6px;"><div style="color:#888;font-size:13px;">Elige primero el código de obra.</div></div>
+            <div id="dev-egr-sel" class="info-box verde" style="display:none;margin-top:8px;"></div>
+          </div>
+          <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0 10px;"><input type="checkbox" id="dev-sin-egr" onchange="cambiarModoDevolucion()"> Material entregado antes del sistema (no tiene EGR)</label>
+          <div id="dev-art-box" style="display:none;">
           <div class="field">
             <label>Artículo *</label>
             <div style="display:flex;gap:8px;">
@@ -337,13 +373,10 @@
             <strong id="dev-info-nombre"></strong><br>
             <span id="dev-info-cod" style="font-family:monospace;font-size:11px;"></span> | Stock: <strong id="dev-info-stock"></strong> <span id="dev-info-unidad"></span>
           </div>
+          </div>
           <div class="field-row">
             <div class="field"><label>Cantidad *</label><input type="number" id="dev-cantidad" min="1" placeholder="0" style="font-size:20px;font-weight:700;text-align:center;"></div>
             <div class="field"><label>Fecha</label><input type="date" id="dev-fecha"></div>
-          </div>
-          <div class="field-row">
-            <div class="field"><label>Obra de origen</label><input type="text" id="dev-obra" placeholder="Nombre obra"></div>
-            <div class="field"><label>Responsable</label><input type="text" id="dev-responsable" placeholder="Nombre"></div>
           </div>
           <div class="field">
             <label>Estado del material</label>
@@ -352,6 +385,7 @@
               <option value="Usado">🔶 Usado pero funcional</option>
               <option value="Dañado">❌ Dañado</option>
             </select>
+            <div style="font-size:12px;color:#666;margin-top:4px;">Bueno o usado vuelve al stock. Dañado queda registrado pero no suma stock y la obra mantiene el costo.</div>
           </div>
           <div class="field"><label>Observaciones</label><input type="text" id="dev-obs" placeholder="(opcional)"></div>
           <div class="field">
@@ -395,12 +429,14 @@
       <div id="inv-seleccion-repisa">
         <div class="card">
           <div class="card-title">📋 Toma de Inventario</div>
-          <div class="info-box">Seleccione una repisa para comenzar a contar. Cada artículo se bloquea mientras lo cuenta para evitar conflictos entre usuarios.</div>
+          <div class="info-box">Varias tablets pueden contar a la vez: cada una toma una repisa distinta (queda reservada a su nombre) y cada conteo se guarda aparte. Si un material está en dos repisas, el stock contado es la suma. Mientras dura la toma, no registrar recepciones ni devoluciones.</div>
+          <div id="inv-toma-info" style="font-size:12px;color:var(--texto-sec);margin-bottom:8px;"></div>
           <div id="inv-admin-tools" style="display:none;">
             <div style="display:flex;gap:8px;margin-bottom:10px;">
               <input type="text" id="inv-nueva-repisa" placeholder="Nombre nueva repisa..." style="flex:1;padding:10px;border:1.5px solid var(--borde);border-radius:8px;font-size:14px;">
               <button onclick="crearNuevaRepisa()" style="background:var(--azul);color:white;border:none;padding:0 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">+ Crear</button>
             </div>
+            <button onclick="recalcularTotalesToma()" style="width:100%;margin-bottom:10px;background:#fff;color:var(--naranja);border:1.5px solid var(--naranja);padding:8px;border-radius:20px;font-size:12px;font-weight:600;cursor:pointer;">🧮 Recalcular stock contado de toda la toma (suma de ubicaciones)</button>
           </div>
           <div id="lista-repisas" style="margin-top:8px;">
             <div class="empty-state"><div class="empty-icon">🔄</div><p>Cargando repisas...</p></div>
@@ -412,6 +448,24 @@
         </div>
       </div>
  
+      <!-- Modal «¿Quién cuenta?» para cuentas compartidas (14-12-2026) -->
+      <div class="modal-overlay" id="modal-quien">
+        <div class="modal-card">
+          <div class="modal-header">
+            <span class="modal-title">👤 ¿Quién cuenta?</span>
+          </div>
+          <div class="modal-body">
+            <p style="font-size:13px;margin:0 0 10px;">Esta cuenta la usan varias personas. Elige tu nombre: queda en cada conteo y en el control de uso de la IA. Se recuerda en este equipo.</p>
+            <div class="field">
+              <label>Tu nombre</label>
+              <input type="text" id="quien-input" list="quien-lista" placeholder="Nombre y apellido" style="font-size:16px;">
+              <datalist id="quien-lista"></datalist>
+            </div>
+            <button class="btn-primary" onclick="guardarQuien()">Guardar</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Modal búsqueda manual de artículo para inventario -->
       <div class="modal-overlay" id="modal-busqueda-inv">
         <div class="modal-card">
@@ -437,8 +491,10 @@
             <div style="font-size:16px;font-weight:700;color:var(--azul);" id="inv-repisa-titulo">Repisa</div>
             <div style="font-size:12px;color:var(--texto-sec);" id="inv-repisa-progreso"></div>
           </div>
+          <button onclick="refrescarToma()" title="Ver lo que contaron las otras tablets" style="background:#fff;color:var(--azul);border:1px solid var(--borde);padding:8px 10px;border-radius:8px;font-size:12px;cursor:pointer;">🔄</button>
           <button id="btn-imprimir-qr" onclick="imprimirQRRepisa()" style="background:var(--naranja);color:white;border:none;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">🖨 QR</button>
         </div>
+        <div id="inv-reserva-info" style="font-size:12px;color:var(--naranja);background:#fff3ee;border-radius:8px;padding:6px 10px;margin-bottom:10px;"></div>
         <div id="lista-articulos-repisa"></div>
         <div style="margin-top:8px;padding:12px;background:var(--fondo);border-radius:10px;text-align:center;">
           <div style="font-size:12px;color:var(--texto-sec);margin-bottom:8px;">¿Artículo no aparece en esta repisa?</div>
@@ -451,6 +507,33 @@
  
     </div>
  
+    <!-- PASO 6: UBICAR ARTÍCULOS (repisa y nivel primero, luego QR seguidos) — 02-12-2026 -->
+    <div class="section" id="paso6">
+      <div class="card">
+        <div class="card-title">📍 Ubicar artículos en repisa y nivel</div>
+        <div class="info-box">1) Elige o escribe la <b>repisa</b> (letra) y el <b>nivel</b> (número). 2) Escanea los QR de los artículos de ese nivel, uno tras otro: cada uno queda guardado con esa ubicación. Si la repisa o el nivel no existen, se crean solos con el primer artículo. Cambia de nivel y sigue escaneando.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <div class="field" style="flex:1;min-width:120px;"><label>Repisa</label>
+            <input type="text" id="ubic-repisa" list="ubic-repisas" placeholder="Ej: A" autocomplete="off" oninput="actualizarNivelesUbicar()" style="font-size:20px;font-weight:700;text-transform:uppercase;text-align:center;">
+            <datalist id="ubic-repisas"></datalist></div>
+          <div class="field" style="flex:1;min-width:120px;"><label>Nivel</label>
+            <input type="text" id="ubic-nivel" list="ubic-niveles" placeholder="Ej: 1" autocomplete="off" oninput="actualizarNivelesUbicar()" style="font-size:20px;font-weight:700;text-align:center;">
+            <datalist id="ubic-niveles"></datalist></div>
+        </div>
+        <div id="ubic-info" style="font-size:12px;color:var(--texto-sec);margin:4px 0 10px;"></div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-primary" id="ubic-btn-escanear" style="flex:2;margin-top:0;" onclick="alternarEscanerUbicar()">📷 Empezar a escanear</button>
+          <button class="btn-primary" style="flex:1;margin-top:0;background:var(--azul-claro);" onclick="ubicarManual()">⌨️ Por código</button>
+        </div>
+        <div id="ubic-reader" style="width:100%;max-width:420px;margin:10px auto 0;"></div>
+        <div id="ubic-ultimo" style="margin-top:10px;"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Ubicados en esta sesión</div>
+        <div id="ubic-sesion"><div class="empty-state"><p>Aún no has ubicado artículos.</p></div></div>
+      </div>
+    </div>
+
   </div><!-- /main -->
   </div><!-- /cuerpo -->
  
@@ -492,10 +575,11 @@
   // ═══════════════════════════════════════
   const CONFIG = {
     CLIENT_ID: '72369192874-rgv4vqjl243p39fv0dntkl5a4m13s8k6.apps.googleusercontent.com',
-    SHEET_ID: '1FN8hKdTWxS2PC7TrxVVpS_-M6dHnfCAjcl1Fcr7j9t0',
+    SHEET_ID: '1FN8hKdTWxS2PC7TrxVVpS_-M6dHnfCAjcl1Fcr7j9t0', // REAL: planilla del inventario (compartida con Control Compras)
+    COMPRAS_URL: 'https://script.google.com/macros/s/AKfycbz4OZos9XcBu4kEaqqJRGfA-EBWFPvANPKz1jzSGGcB65ekrw28yYbxCYUuVScvpB9ONQ/exec', // Control Compras REAL (obras vigentes). Requiere que Compras pase a real ANTES (obrasVigentes y token)
     FOLDER_FOTOS: '1Wkbedttq-fR8M7jO10Ap2mZc_UNsnMw4',
-    APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyjz4g626DN2Vo6Q93-FYHn_tZZHVqiDtY_zGpZ9DjtYtehK8BwW4i_KqMmZMA6OJDD/exec',
-    SCOPES: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file'
+    APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbzG0OSbSf85Iu4axEvsYqKW-NUI6_JsEBXMmxzsL7xK64-pVbE46mk2mI55wE76ZAI7/exec', // Despliegue seguro @4 (sesión @senercom.cl, límites diarios de IA). Al pasar a real se archiva @3.
+    SCOPES: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file openid email' // email: Control Compras verifica la cuenta (08-12-2026)
   };
  
   // ═══════════════════════════════════════
@@ -540,6 +624,8 @@
   //  NAVEGACIÓN
   // ═══════════════════════════════════════
   function irAPaso(n) {
+    if (pasoActual === 6 && n !== 6) detenerEscanerUbicar();
+    if (pasoActual === 5 && n !== 5 && repisaActual) volverARepisas();   // libera la repisa reservada
     document.getElementById('paso'+pasoActual).classList.remove('visible');
     const tabAnterior = document.getElementById('tab'+pasoActual);
     if (tabAnterior) tabAnterior.classList.remove('active');
@@ -550,7 +636,9 @@
     window.scrollTo(0,0);
     if (n === 1) filtrarInventario('');
     if (n === 4) cargarReportes();
-    if (n === 5) cargarRepisas();
+    if (n === 5) refrescarToma();
+    if (n === 6) cargarUbicar();
+    if (n === 3) cargarObrasVigentes();
   }
  
   function cambiarTab(btn, tabId) {
@@ -607,19 +695,50 @@
       const data = await res.json();
       const rows = data.values || [];
       for (const row of rows) {
-        if (String(row[0]).trim() === 'AdminUsers') {
-          adminUsers = String(row[1]).split(',').map(e => e.trim().toLowerCase());
-          break;
-        }
+        if (String(row[0]).trim() === 'AdminUsers') adminUsers = String(row[1]).split(',').map(e => e.trim().toLowerCase());
+        if (String(row[0]).trim() === 'CuentasCompartidas') cuentasCompartidas = String(row[1]).split(',').map(e => e.trim().toLowerCase()).filter(Boolean);
+        if (String(row[0]).trim() === 'PersonasConteo') personasConteo = String(row[1]).split(',').map(e => e.trim()).filter(Boolean);
       }
       esAdmin = adminUsers.includes((usuarioInfo.email || '').toLowerCase());
+      pedirQuien(false);
       if (esAdmin) {
         const badge = document.createElement('span');
         badge.className = 'admin-badge';
         badge.textContent = 'ADMIN';
         document.getElementById('auth-name').appendChild(badge);
       }
-    } catch(e) { esAdmin = false; }
+    } catch(e) { esAdmin = false; pedirQuien(false); }
+  }
+
+  // ── Cuenta compartida: «¿Quién cuenta?» (14-12-2026) ──
+  // En las cuentas de CuentasCompartidas (CONFIG; por defecto inventario@senercom.cl) varias personas
+  // entran con la misma cuenta. Cada una elige su nombre (se guarda en este equipo) y queda en los
+  // conteos como «Nombre (cuenta)». El servidor limita el uso diario de IA por persona y por cuenta.
+  let cuentasCompartidas = ['inventario@senercom.cl'], personasConteo = [];
+  function emailActual() { return ((usuarioInfo && usuarioInfo.email) || '').toLowerCase(); }
+  function esCuentaCompartida() { return cuentasCompartidas.includes(emailActual()); }
+  function quienCuenta() { return esCuentaCompartida() ? (localStorage.getItem('sn_quien_' + emailActual()) || '') : ''; }
+  function nombreUsuario() {
+    if (!usuarioInfo) return 'Usuario';
+    if (esCuentaCompartida()) return (quienCuenta() || 'Sin nombre') + ' (' + emailActual() + ')';
+    return usuarioInfo.name || 'Usuario';
+  }
+  function pedirQuien(forzar) {
+    const a = document.getElementById('header-quien');
+    if (!esCuentaCompartida()) { a.style.display = 'none'; return; }
+    const q = quienCuenta();
+    a.style.display = ''; a.textContent = '👤 ' + (q || 'Elegir quién cuenta') + ' · cambiar';
+    if (q && !forzar) return;
+    document.getElementById('quien-lista').innerHTML = personasConteo.map(n => '<option value="' + n.replace(/"/g, '') + '">').join('');
+    document.getElementById('quien-input').value = q;
+    abrirModal('modal-quien');
+  }
+  function guardarQuien() {
+    const v = document.getElementById('quien-input').value.replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ .'-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (v.split(' ').length < 2) { toast('Escribe nombre y apellido', 'error'); return; }
+    localStorage.setItem('sn_quien_' + emailActual(), v);
+    cerrarModal('modal-quien'); pedirQuien(false);
+    toast('Contando como ' + v);
   }
  
   function mostrarDashboard() {
@@ -811,6 +930,9 @@
   // ═══════════════════════════════════════
   function cargarRepisas() {
     extraerRepisas();
+    const ti = document.getElementById('inv-toma-info');
+    if (ti) { let tb = ''; try { tb = localStorage.getItem('inv_tablet') || ''; } catch (e) {}
+      ti.innerHTML = 'Toma <b>' + tomaActual() + '</b> · ' + conteos.length + ' conteos registrados · esta tablet: <b>' + escH(tb || 'sin nombre') + '</b> (<a href="#" onclick="cambiarNombreTablet();return false;">cambiar</a>) · <a href="#" onclick="actualizarTodo();return false;">🔄 actualizar</a>'; }
     const cont = document.getElementById('lista-repisas');
     const adminTools = document.getElementById('inv-admin-tools');
     if (esAdmin) adminTools.style.display = 'block'; else adminTools.style.display = 'none';
@@ -824,13 +946,16 @@
  
     cont.innerHTML = '<div class="repisa-selector">'
       + repisas.map(r => {
-        const arts = inventario.filter(a => a.repisa === r);
-        const contados = arts.filter(a => a.estado === 'OK' || a.estado === 'DIFERENCIA').length;
+        const arts = articulosDeRepisa(r);
+        const contados = arts.filter(a => conteoEnRepisa(a.cod, r).length).length;
+        const res = reservaActiva(r);
+        const quien = res ? (miReserva && res.id === miReserva.id ? '🔒 la cuentas tú' : '🔒 ' + escH(res.usuario) + ' · ' + escH(res.tablet)) : '';
         const pct = arts.length > 0 ? Math.round(contados/arts.length*100) : 0;
         const color = pct === 100 ? 'var(--verde)' : pct > 0 ? 'var(--naranja)' : 'var(--texto-sec)';
         return '<div class="repisa-btn" onclick="abrirRepisa(\'' + r + '\')">'
           + '<div class="repisa-nombre">📦 ' + r + '</div>'
           + '<div class="repisa-contado" style="color:' + color + '">' + contados + '/' + arts.length + ' contados</div>'
+          + (quien ? '<div style="font-size:11px;color:var(--naranja);font-weight:600;margin-top:3px;">' + quien + '</div>' : '')
           + '<div style="height:4px;background:#eee;border-radius:2px;margin-top:6px;"><div style="height:100%;width:' + pct + '%;background:' + color + ';border-radius:2px;"></div></div>'
           + '</div>';
       }).join('')
@@ -852,16 +977,20 @@
     toast('✅ Repisa "' + nombre + '" creada', 'success');
   }
  
-  function abrirRepisa(repisa) {
+  async function abrirRepisa(repisa) {
+    try { if (!(await tomarRepisa(repisa))) { cargarRepisas(); return; } }
+    catch (e) { toast('No se pudo reservar la repisa: ' + e.message, 'error'); return; }
     repisaActual = repisa;
-    articulosRepisa = inventario.filter(a => a.repisa === repisa);
+    articulosRepisa = articulosDeRepisa(repisa);
     document.getElementById('inv-seleccion-repisa').style.display = 'none';
     document.getElementById('inv-vista-repisa').style.display = 'block';
     document.getElementById('inv-repisa-titulo').textContent = '📦 ' + repisa;
     renderizarArticulosRepisa();
+    pintarReserva();
   }
  
   function volverARepisas() {
+    liberarRepisa().then(() => cargarConteos()).then(() => cargarRepisas()).catch(() => {});
     repisaActual = null;
     articulosRepisa = [];
     document.getElementById('inv-seleccion-repisa').style.display = 'block';
@@ -871,39 +1000,29 @@
  
   function renderizarArticulosRepisa() {
     const cont = document.getElementById('lista-articulos-repisa');
-    const contados = articulosRepisa.filter(a => a.estado === 'OK' || a.estado === 'DIFERENCIA').length;
-    document.getElementById('inv-repisa-progreso').textContent = contados + '/' + articulosRepisa.length + ' artículos contados';
- 
+    const contados = articulosRepisa.filter(a => conteoEnRepisa(a.cod, repisaActual).length).length;
+    document.getElementById('inv-repisa-progreso').textContent = contados + '/' + articulosRepisa.length + ' artículos contados en esta repisa';
     if (articulosRepisa.length === 0) {
       cont.innerHTML = '<div class="empty-state"><div class="empty-icon">📭</div><p>No hay artículos en esta repisa</p></div>';
       return;
     }
- 
-    const ahora = new Date();
     cont.innerHTML = articulosRepisa.map(a => {
-      const stock = a.stockNuevo || a.stockAnterior;
-      const bloqueado = a.bloqPor && a.bloqPor !== '' && a.bloqFecha && new Date(a.bloqFecha) > ahora && a.bloqPor !== (usuarioInfo ? usuarioInfo.name : '');
-      const estadoClase = a.estado === 'OK' ? 'contado' : a.estado === 'DIFERENCIA' ? 'diferencia' : '';
-      const estadoLabel = bloqueado ? '<span class="art-inv-estado bloqueado">🔒 ' + a.bloqPor + '</span>'
-        : a.estado === 'OK' ? '<span class="art-inv-estado contado">✓ Contado</span>'
-        : a.estado === 'DIFERENCIA' ? '<span class="art-inv-estado contado" style="background:#fff3ee;color:var(--naranja);">⚠ Diferencia</span>'
-        : '<span class="art-inv-estado pendiente">⏳ Pendiente</span>';
-      const btnContar = bloqueado ? '<button disabled style="background:#ccc;color:white;border:none;padding:8px 14px;border-radius:8px;font-size:12px;">Bloqueado</button>'
-        : '<button onclick="abrirModalContar(\'' + a.cod + '\')" style="background:var(--azul);color:white;border:none;padding:8px 14px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">'
-          + (a.estado === 'OK' || a.estado === 'DIFERENCIA' ? '✏️ Recontar' : '📊 Contar') + '</button>';
-      return '<div class="art-inv-card ' + estadoClase + '">'
-        + '<div class="art-inv-header">'
-        + '<div class="art-inv-info">'
-        + '<div class="articulo-codigo">' + a.cod + '</div>'
-        + '<div class="articulo-nombre">' + a.nombre + '</div>'
-        + '</div>' + estadoLabel + '</div>'
-        + '<div style="display:flex;justify-content:space-between;align-items:center;">'
+      const aqui = conteoEnRepisa(a.cod, repisaActual);
+      const cantAqui = aqui.reduce((x, c) => x + c.cantidad, 0);
+      const ubic = ultimosPorUbicacion(a.cod), total = totalContado(a.cod);
+      const otras = ubic.filter(c => c.repisa !== normRepisa(repisaActual));
+      const estadoLabel = aqui.length ? '<span class="art-inv-estado contado">✓ Contado aquí</span>' : '<span class="art-inv-estado pendiente">⏳ Pendiente</span>';
+      const btn = '<button onclick="abrirModalContar(\'' + a.cod + '\')" style="background:var(--azul);color:white;border:none;padding:8px 14px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">' + (aqui.length ? '✏️ Recontar' : '📊 Contar') + '</button>';
+      return '<div class="art-inv-card ' + (aqui.length ? 'contado' : '') + '">'
+        + '<div class="art-inv-header"><div class="art-inv-info"><div class="articulo-codigo">' + a.cod + '</div><div class="articulo-nombre">' + escH(a.nombre) + '</div></div>' + estadoLabel + '</div>'
+        + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">'
         + '<div style="font-size:12px;color:var(--texto-sec);">Stock anterior: <strong>' + a.stockAnterior + '</strong> ' + a.unidad
-          + (a.estado === 'OK' || a.estado === 'DIFERENCIA' ? ' → Contado: <strong style="color:var(--verde);">' + stock + '</strong>' : '') + '</div>'
-        + btnContar + '</div></div>';
+        + (aqui.length ? ' · aquí: <strong style="color:var(--verde);">' + cantAqui + '</strong>' : '')
+        + (otras.length ? '<br>Otras ubicaciones: ' + otras.map(c => c.repisa + (c.nivel ? '-' + c.nivel : '') + ': ' + c.cantidad + ' (' + escH(c.tablet) + ')').join(', ') + ' · <b>total ' + total + '</b>' : '')
+        + '</div>' + btn + '</div></div>';
     }).join('');
   }
- 
+
   // ═══════════════════════════════════════
   //  MODAL CONTAR ARTÍCULO
   // ═══════════════════════════════════════
@@ -914,14 +1033,16 @@
     contarFotoBlob = null;
     document.getElementById('modal-contar-body').innerHTML =
       '<div style="font-family:monospace;font-size:11px;color:var(--texto-sec);margin-bottom:12px;">' + a.cod + '</div>'
-      + '<div class="info-box">Stock anterior registrado: <strong>' + a.stockAnterior + ' ' + a.unidad + '</strong></div>'
+      + '<div class="info-box">Stock anterior registrado: <strong>' + a.stockAnterior + ' ' + a.unidad + '</strong>'
+      + (ultimosPorUbicacion(a.cod).length ? '<br>Ya contado en: ' + ultimosPorUbicacion(a.cod).map(c => c.repisa + (c.nivel ? '-' + c.nivel : '') + ' = ' + c.cantidad).join(', ') + ' (total ' + totalContado(a.cod) + '). Lo que cuentes aquí <b>reemplaza</b> el conteo de esta misma repisa y nivel, y <b>se suma</b> a las demás ubicaciones.' : '')
+      + '</div>'
       + '<div class="field"><label>Cantidad contada *</label>'
-      + '<input type="number" id="contar-cantidad" min="0" placeholder="0" style="font-size:26px;font-weight:700;text-align:center;border:2px solid var(--azul);" value="' + (a.stockNuevo || '') + '">'
+      + '<input type="number" id="contar-cantidad" min="0" placeholder="0" style="font-size:26px;font-weight:700;text-align:center;border:2px solid var(--azul);" value="' + (conteoEnRepisa(a.cod, repisaActual || a.repisa).filter(c => c.nivel === normNivel(a.nivelRepisa)).map(c => c.cantidad)[0] ?? '') + '">'
       + '</div>'
       + (repisaActual ? '<div class="info-box" style="margin-bottom:10px;">📦 Repisa: <strong>' + repisaActual + '</strong> — <span onclick="mostrarCambioRepisaManual(this)" style="text-decoration:underline;cursor:pointer;color:var(--azul);">cambiar</span></div>'
         + '<div class="field-row" id="contar-repisa-manual" style="display:none;">'
-        + '<div class="field"><label>Repisa</label><input type="text" id="contar-repisa" placeholder="Ej: R-01" value="' + (a.repisa || repisaActual || '') + '"></div>'
-        + '<div class="field"><label>Nivel</label><input type="text" id="contar-nivel" placeholder="Ej: A" value="' + (a.nivelRepisa || '') + '"></div>'
+        + '<div class="field"><label>Repisa</label><input type="text" id="contar-repisa" placeholder="Ej: R-01" value="' + (repisaActual || a.repisa || '') + '"></div>'
+        + '<div class="field"><label>Nivel</label><input type="text" id="contar-nivel" placeholder="Ej: A" value="' + (normRepisa(a.repisa) === normRepisa(repisaActual) ? (a.nivelRepisa || '') : '') + '"></div>'
         + '</div>'
         : '<div class="field-row">'
         + '<div class="field"><label>Repisa</label><input type="text" id="contar-repisa" placeholder="Ej: R-01" value="' + (a.repisa || '') + '"></div>'
@@ -955,7 +1076,9 @@
     document.getElementById('contar-foto-preview').innerHTML = '<img src="' + url + '">';
   }
  
+  let guardandoConteo = false;
   async function confirmarConteo(cod) {
+    if (guardandoConteo) return;
     const cantidadEl = document.getElementById('contar-cantidad');
     const cantidad = parseFloat(cantidadEl ? cantidadEl.value : '');
     if (isNaN(cantidad) || cantidad < 0) { toast('Ingrese una cantidad válida', 'error'); return; }
@@ -963,60 +1086,61 @@
     if (!a) return;
     const repisaInput = document.getElementById('contar-repisa');
     const nivelInput = document.getElementById('contar-nivel');
-    const repisa = repisaInput ? repisaInput.value.trim() : (repisaActual || a.repisa);
-    const nivel = nivelInput ? nivelInput.value.trim() : a.nivelRepisa;
-    const usuario = usuarioInfo ? usuarioInfo.name : 'Usuario';
+    const repisa = normRepisa((repisaInput && repisaInput.value.trim()) || repisaActual || a.repisa);
+    const nivel = normNivel((nivelInput && nivelInput.value.trim()) || a.nivelRepisa);
+    if (!repisa) { toast('Indique la repisa donde contó el artículo', 'error'); return; }
+    const usuario = nombreUsuario();
+    const tablet = nombreTablet();
     const fecha = new Date();
     const fechaStr = fecha.toLocaleDateString('es-CL') + ' ' + fecha.toLocaleTimeString('es-CL', {hour:'2-digit',minute:'2-digit'});
-    const diferencia = cantidad - a.stockAnterior;
-    const estado = diferencia === 0 ? 'OK' : 'DIFERENCIA';
-    const difPct = a.stockAnterior > 0 ? Math.round((diferencia/a.stockAnterior)*100) + '%' : (cantidad > 0 ? '100%' : '0%');
- 
+    guardandoConteo = true;
     try {
+      // la repisa debe seguir siendo de esta tablet (o estar libre si se cuenta fuera de una repisa abierta)
+      await cargarConteos();
+      const res = reservaActiva(repisa);
+      if (res && !(miReserva && res.id === miReserva.id) && !(res.usuario === usuario && res.tablet === tablet)) {
+        toast('La repisa ' + repisa + ' la está contando ' + res.usuario + ' (' + res.tablet + '). No se guardó.', 'error'); return;
+      }
+      const id = 'C-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      await appendRaw('CONTEOS', [[id, isoAhora(), tomaActual(), cod, a.nombre, repisa, nivel, cantidad, usuario, tablet, '']]);
+      await cargarConteos();   // incluye lo que contaron las otras tablets hasta este momento
+      const ubic = ultimosPorUbicacion(cod);
+      const total = totalContado(cod);
+      const diferencia = total - a.stockAnterior;
+      const estado = diferencia === 0 ? 'OK' : 'DIFERENCIA';
+      const difPct = a.stockAnterior > 0 ? Math.round((diferencia/a.stockAnterior)*100) + '%' : (total > 0 ? '100%' : '0%');
       const updates = [
-        { range: 'INVENTARIO!I' + a.rowNum, values: [[cantidad]] },
+        { range: 'INVENTARIO!I' + a.rowNum, values: [[total]] },
         { range: 'INVENTARIO!N' + a.rowNum, values: [[usuario]] },
         { range: 'INVENTARIO!P' + a.rowNum, values: [[fechaStr]] },
         { range: 'INVENTARIO!Q' + a.rowNum, values: [[difPct]] },
         { range: 'INVENTARIO!R' + a.rowNum, values: [[estado]] },
       ];
-      if (repisa) updates.push({ range: 'INVENTARIO!F' + a.rowNum, values: [[repisa]] });
-      if (nivel) updates.push({ range: 'INVENTARIO!G' + a.rowNum, values: [[nivel]] });
- 
+      // la ubicación del artículo solo se completa si no tenía (si está en varias repisas, se ven en CONTEOS)
+      if (!a.repisa) updates.push({ range: 'INVENTARIO!F' + a.rowNum + ':G' + a.rowNum, values: [[repisa, nivel]] });
       await batchUpdate(updates);
-      await appendRow('HISTORIAL', [fechaStr, a.nombre, 'CONTEO', cantidad, cod, usuario, 'Stock ant: ' + a.stockAnterior + ' | Dif: ' + diferencia]);
+      const detalleUbic = ubic.map(c => c.repisa + (c.nivel ? '-' + c.nivel : '') + '=' + c.cantidad).join(', ');
+      await appendRow('HISTORIAL', [fechaStr, a.nombre, 'CONTEO', cantidad, cod, usuario, 'En ' + repisa + (nivel ? '-' + nivel : '') + ' (' + tablet + ') · total contado ' + total + ' [' + detalleUbic + '] | Stock ant: ' + a.stockAnterior + ' | Dif: ' + diferencia]);
       if (diferencia !== 0) {
-        await appendRow('LOG_DIFERENCIAS', [fechaStr, cod, a.nombre, a.stockAnterior, cantidad, diferencia, difPct, usuario, '', estado, '']);
+        await appendRow('LOG_DIFERENCIAS', [fechaStr, cod, a.nombre, a.stockAnterior, total, diferencia, difPct, usuario, '', estado, 'Ubicaciones: ' + detalleUbic]);
       }
       if (contarFotoBlob) {
         const fotoNombre = 'INV_' + cod + '_' + fecha.toISOString().split('T')[0].replace(/-/g,'') + '.jpg';
         const fotoRes = await subirFoto(contarFotoBlob, fotoNombre);
-        if (fotoRes && fotoRes.id) {
-          await updateCell('INVENTARIO!M' + a.rowNum, 'https://drive.google.com/file/d/' + fotoRes.id);
-        }
+        if (fotoRes && fotoRes.id) await updateCell('INVENTARIO!M' + a.rowNum, 'https://drive.google.com/file/d/' + fotoRes.id);
       }
- 
-      // Actualizar local
-      a.stockNuevo = cantidad;
-      a.estado = estado;
-      a.diferencia = difPct;
-      a.contabilizado = usuario;
-      a.fechaInv = fechaStr;
-      if (repisa) a.repisa = repisa;
-      if (nivel) a.nivelRepisa = nivel;
-      a.bloqPor = '';
-      a.bloqFecha = '';
- 
+      a.stockNuevo = total; a.estado = estado; a.diferencia = difPct; a.contabilizado = usuario; a.fechaInv = fechaStr;
+      if (!a.repisa) { a.repisa = repisa; a.nivelRepisa = nivel; }
+      renovarReserva();
       cerrarModal('modal-contar');
       actualizarStats();
-      if (repisaActual) renderizarArticulosRepisa();
-      else cargarRepisas();
-      toast(estado === 'OK' ? '✅ Conteo OK — sin diferencias' : '⚠️ Diferencia de ' + diferencia + ' ' + a.unidad, estado === 'OK' ? 'success' : '');
+      if (repisaActual) { articulosRepisa = articulosDeRepisa(repisaActual); renderizarArticulosRepisa(); } else cargarRepisas();
+      toast((ubic.length > 1 ? 'Guardado. Total en ' + ubic.length + ' ubicaciones: ' + total + '. ' : 'Guardado. ') + (estado === 'OK' ? '✅ Sin diferencias' : '⚠️ Diferencia de ' + diferencia + ' ' + a.unidad), estado === 'OK' ? 'success' : '');
     } catch(e) {
       toast('Error al guardar: ' + e.message, 'error');
-    }
+    } finally { guardandoConteo = false; }
   }
- 
+
   // ═══════════════════════════════════════
   //  ESCÁNER INVENTARIO
   // ═══════════════════════════════════════
@@ -1226,6 +1350,7 @@
     if (!cod) { toast('Seleccione un artículo', 'error'); return; }
     if (!cantidad || cantidad <= 0) { toast('Ingrese una cantidad válida', 'error'); return; }
     if (!accessToken) { toast('Debe iniciar sesión', 'error'); return; }
+    if (!(await hayTomaEnCurso())) return;
     const btn = document.getElementById('btn-guardar-recepcion');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> Guardando...';
@@ -1234,7 +1359,7 @@
       const guia = document.getElementById('rec-guia').value;
       const proveedor = document.getElementById('rec-proveedor').value;
       const obs = document.getElementById('rec-obs').value;
-      const usuario = usuarioInfo ? usuarioInfo.name : 'Usuario';
+      const usuario = nombreUsuario();
       const precioUnit = parseFloat(document.getElementById('rec-precio-unitario')?.value) || 0;
       // Actualizar UltimoPrecio en INVENTARIO si hay precio
       if (articulo && precioUnit > 0) {
@@ -1296,19 +1421,26 @@
     const cod = document.getElementById('dev-articulo-cod').value;
     const cantidad = parseFloat(document.getElementById('dev-cantidad').value);
     const fecha = document.getElementById('dev-fecha').value;
+    const conEGR = !document.getElementById('dev-sin-egr').checked;
+    if (conEGR && !devSel) { toast('Elige la línea de entrega (EGR) que se devuelve', 'error'); return; }
+    if (conEGR && cantidad > devSel.pendiente) { toast('Esa entrega tiene ' + devSel.pendiente + ' ' + (devSel.unidad || '') + ' por devolver', 'error'); return; }
     if (!cod) { toast('Seleccione un artículo', 'error'); return; }
     if (!cantidad || cantidad <= 0) { toast('Ingrese una cantidad válida', 'error'); return; }
     if (!accessToken) { toast('Debe iniciar sesión', 'error'); return; }
+    if (!(await hayTomaEnCurso())) return;
     const btn = document.getElementById('btn-guardar-devolucion');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> Guardando...';
     try {
       const articulo = inventario.find(a => a.cod === cod);
-      const obra = document.getElementById('dev-obra').value;
+      const obraSel = obrasVigentes.find(o => o.codigo === document.getElementById('dev-obra').value.trim().toUpperCase());
+      if (!obraSel) throw new Error('Elige el código de obra desde la lista (solo obras vigentes).');
+      if (!document.getElementById('dev-sin-egr').checked) { await guardarDevolucionEGR(obraSel, cantidad, fecha); return; }
+      const obra = obraSel.codigo + ' ' + obraSel.nombre;
       const responsable = document.getElementById('dev-responsable').value;
       const estado = document.getElementById('dev-estado').value;
       const obs = document.getElementById('dev-obs').value;
-      const usuario = usuarioInfo ? usuarioInfo.name : 'Usuario';
+      const usuario = nombreUsuario();
       await appendRow('DEVOLUCIONES', [fecha, cod, articulo ? articulo.nombre : '', cantidad, articulo ? articulo.unidad : 'UN', obra, responsable, estado, usuario, obs, new Date().toLocaleString('es-CL')]);
       await appendRow('HISTORIAL', [fecha, articulo ? articulo.nombre : cod, 'DEVOLUCION', cantidad, cod, usuario, obs]);
       if (articulo) {
@@ -1336,6 +1468,7 @@
   function nuevaDevolucion() { limpiarDevolucion(); document.getElementById('devolucion-form').style.display = 'block'; document.getElementById('devolucion-resultado').style.display = 'none'; }
   function limpiarDevolucion() {
     ['dev-articulo-nombre','dev-articulo-cod','dev-cantidad','dev-obra','dev-responsable','dev-obs'].forEach(id => { document.getElementById(id).value = ''; });
+    document.getElementById('dev-obra-nombre').textContent = '';
     document.getElementById('dev-articulo-info').style.display = 'none';
     document.getElementById('dev-sugerencias').style.display = 'none';
     document.getElementById('dev-foto-preview').innerHTML = '<div class="foto-placeholder"><span>📷</span><p style="font-size:12px;">Toca para fotografiar</p></div>';
@@ -1343,8 +1476,346 @@
     document.getElementById('btn-guardar-devolucion').disabled = false;
     document.getElementById('btn-guardar-devolucion').innerHTML = '✅ Confirmar devolución';
     document.getElementById('dev-fecha').value = new Date().toISOString().split('T')[0];
+    devSel = null; devLineas = []; document.getElementById('dev-egr-filtro').value = '';
+    document.getElementById('dev-obra').dataset.cargada = '';
+    document.getElementById('dev-egr-sel').style.display = 'none';
+    document.getElementById('dev-egr-lista').innerHTML = '<div style="color:#888;font-size:13px;">Elige primero el código de obra.</div>';
+    document.getElementById('dev-sin-egr').checked = false; cambiarModoDevolucion();
+  }
+
+  // ═══════════════════════════════════════
+  //  DEVOLUCIÓN UNIDA A SU ORIGEN (02-12-2026)
+  //  La obra devuelve contra la entrega (EGR) con que el material salió. Control Compras registra la
+  //  devolución (DEVOLUCIONES_OBRA + movimiento ING en MOVIMIENTOS_BODEGA), salda préstamos pendientes y
+  //  el traspaso mensual devuelve el costo a bodega. Por eso aquí NO se suma a «Stock Nuevo»: Compras
+  //  calcula stock = Stock Nuevo + movimientos, y se contaría dos veces.
+  // ═══════════════════════════════════════
+  let devLineas = [], devSel = null;
+  function jsonpCompras(action, payload) {
+    return new Promise((ok, mal) => {
+      const cb = 'cbC' + Date.now() + Math.floor(Math.random() * 1000);
+      const sc = document.createElement('script'); sc.id = cb;
+      let t = null;
+      const limpiar = () => { clearTimeout(t); delete window[cb]; const el = document.getElementById(cb); if (el) el.remove(); };
+      t = setTimeout(() => { limpiar(); mal(new Error('Control Compras no respondió')); }, 30000);
+      window[cb] = r => { limpiar(); ok(r || {}); };
+      sc.onerror = () => { limpiar(); mal(new Error('No se pudo conectar con Control Compras')); };
+      // Control Compras exige el token de Google de la sesión (cuenta @senercom.cl), 08-12-2026
+      sc.src = CONFIG.COMPRAS_URL + '?action=' + action + '&payload=' + encodeURIComponent(JSON.stringify(Object.assign({}, payload || {}, { token: accessToken || '' }))) + '&callback=' + cb;
+      document.body.appendChild(sc);
+    });
+  }
+  function cambiarModoDevolucion() {
+    const sin = document.getElementById('dev-sin-egr').checked;
+    document.getElementById('dev-art-box').style.display = sin ? 'block' : 'none';
+    document.getElementById('dev-egr-box').style.display = sin ? 'none' : 'block';
+    if (sin) { devSel = null; document.getElementById('dev-egr-sel').style.display = 'none'; }
+  }
+  async function cargarEntregasObra(obra) {
+    const el = document.getElementById('dev-egr-lista');
+    el.innerHTML = '<div style="color:#888;font-size:13px;"><span class="spinner"></span> Buscando entregas a ' + escH(obra) + '…</div>';
+    devSel = null; document.getElementById('dev-egr-sel').style.display = 'none';
+    try {
+      const r = await jsonpCompras('entregasParaDevolucion', { obra: obra });
+      if (!r.ok) throw new Error(r.error || 'error');
+      devLineas = r.data || []; pintarEntregasObra();
+    } catch (e) { devLineas = []; el.innerHTML = '<div style="color:#c62828;font-size:13px;">' + escH(e.message) + '</div>'; }
+  }
+  function pintarEntregasObra() {
+    const el = document.getElementById('dev-egr-lista');
+    if (!devLineas.length) { el.innerHTML = '<div style="color:#888;font-size:13px;">No hay entregas a esta obra con material por devolver. Si el material salió antes del sistema, marca la casilla de abajo.</div>'; return; }
+    const f = document.getElementById('dev-egr-filtro').value.trim().toUpperCase();
+    const ls = devLineas.map((l, i) => Object.assign({ _i: i }, l)).filter(l => !f || (l.codigo + ' ' + l.descripcion + ' ' + l.nReq + ' ' + l.idEntrega).toUpperCase().indexOf(f) >= 0);
+    el.innerHTML = ls.map(l => '<div onclick="elegirLineaDev(' + l._i + ')" style="border:2px solid ' + (devSel && devSel === devLineas[l._i] ? '#f26522' : '#ddd') + ';border-radius:8px;padding:8px;margin-bottom:6px;cursor:pointer;background:#fff;">'
+      + '<b>' + escH(l.descripcion) + '</b><br><span style="font-family:monospace;font-size:11px;">' + escH(l.codigo) + '</span> · ' + escH(l.idEntrega) + ' del ' + escH(l.fecha) + ' · ' + escH(l.nReq)
+      + '<br><span style="font-size:12px;">Entregado ' + l.entregada + (l.devuelta ? ' · ya devuelto ' + l.devuelta : '') + ' · <b>por devolver ' + l.pendiente + ' ' + escH(l.unidad || '') + '</b>' + (l.recibidoPor ? ' · recibió ' + escH(l.recibidoPor) : '') + '</span></div>').join('')
+      || '<div style="color:#888;font-size:13px;">Nada coincide con el filtro.</div>';
+  }
+  function elegirLineaDev(i) {
+    devSel = devLineas[i]; if (!devSel) return;
+    document.getElementById('dev-articulo-cod').value = devSel.codigo;
+    document.getElementById('dev-articulo-nombre').value = devSel.descripcion;
+    const c = document.getElementById('dev-cantidad'); c.max = devSel.pendiente; if (!c.value || Number(c.value) > devSel.pendiente) c.value = devSel.pendiente;
+    const s = document.getElementById('dev-egr-sel'); s.style.display = 'block';
+    s.innerHTML = '↩️ Devuelve contra <b>' + escH(devSel.idEntrega) + '</b> (' + escH(devSel.nReq) + '): ' + escH(devSel.descripcion) + ' · máximo <b>' + devSel.pendiente + ' ' + escH(devSel.unidad || '') + '</b>';
+    pintarEntregasObra();
+  }
+  async function guardarDevolucionEGR(obraSel, cantidad, fecha) {
+    const btn = document.getElementById('btn-guardar-devolucion');
+    const usuario = nombreUsuario();
+    const estado = document.getElementById('dev-estado').value, responsable = document.getElementById('dev-responsable').value, obs = document.getElementById('dev-obs').value;
+    const l = devSel;
+    try {
+      const r = await jsonpCompras('registrarDevolucionObra', { idEntrega: l.idEntrega, items: [{ codigo: l.codigo, cantidad: cantidad }], estadoMaterial: estado, devueltoPor: responsable, usuario: usuario, observacion: obs });
+      if (!r.ok) throw new Error(r.error || 'Control Compras no guardó la devolución');
+      const nota = r.idDevolucion + ' contra ' + l.idEntrega + ' (' + l.nReq + ')' + (obs ? ' · ' + obs : '');
+      try {
+        await appendRow('DEVOLUCIONES', [fecha, l.codigo, l.descripcion, cantidad, l.unidad || 'UN', obraSel.codigo + ' ' + obraSel.nombre, responsable, estado, usuario, nota, new Date().toLocaleString('es-CL')]);
+        await appendRow('HISTORIAL', [fecha, l.descripcion, estado === 'Dañado' ? 'DEVOLUCION DAÑADA' : 'DEVOLUCION', cantidad, l.codigo, usuario, nota]);
+        if (devFotoBlob) await subirFoto(devFotoBlob, r.idDevolucion + '_' + l.codigo + '.jpg');
+      } catch (e2) { toast('La devolución quedó en Control Compras (' + r.idDevolucion + '), pero no se pudo anotar en el historial de esta app: ' + e2.message, 'error'); }
+      document.getElementById('devolucion-form').style.display = 'none';
+      const res = document.getElementById('devolucion-resultado'); res.style.display = 'block';
+      res.innerHTML = '<div class="upload-status success" style="background:#fff3ee;"><div class="upload-icon">✅</div>'
+        + '<div class="upload-msg">Devolución ' + escH(r.idDevolucion) + ' registrada</div>'
+        + '<div class="upload-sub">' + escH(l.descripcion) + ' · ' + cantidad + ' ' + escH(l.unidad || '') + ' contra ' + escH(l.idEntrega) + '<br>'
+        + (r.vuelveAStock ? 'Vuelve al stock y sale del costo de la obra en el traspaso del mes.' : 'Dañado: queda registrado, no suma stock y la obra mantiene el costo.')
+        + (r.prestamos && r.prestamos.length ? '<br>Saldó préstamo: ' + escH(r.prestamos.join(' · ')) + ' (queda reservado para la obra que prestó).' : '') + '</div></div>'
+        + '<button class="btn-primary btn-naranja" onclick="nuevaDevolucion()">+ Nueva devolución</button>'
+        + '<button class="btn-secondary" onclick="irAPaso(0)">← Volver al inicio</button>';
+      toast('✅ Devolución ' + r.idDevolucion + ' registrada', 'success');
+    } catch (e) {
+      toast('Error al guardar: ' + e.message, 'error');
+      btn.disabled = false; btn.innerHTML = '✅ Confirmar devolución';
+    }
   }
  
+  // ═══════════════════════════════════════
+  //  OBRAS VIGENTES (por código; desde Control Compras, que lee el flujo FOR-COM-013)
+  // ═══════════════════════════════════════
+  let obrasVigentes = [];
+  function cargarObrasVigentes() {
+    if (obrasVigentes.length) return;
+    const cb = 'cbObras' + Date.now();
+    window[cb] = (r) => {
+      delete window[cb]; const el = document.getElementById(cb); if (el) el.remove();
+      obrasVigentes = (r && r.data) || [];
+      const selO = document.getElementById('dev-obra'), prevO = selO.value;
+      selO.innerHTML = '<option value="">— Elige la obra habilitada —</option>' + obrasVigentes.map(o => '<option value="' + o.codigo + '">' + o.codigo + ' · ' + String(o.nombre).replace(/[<>"]/g, '') + '</option>').join(''); selO.value = prevO;
+    };
+    const sc = document.createElement('script'); sc.id = cb;
+    sc.src = CONFIG.COMPRAS_URL + '?action=obrasVigentes&callback=' + cb;
+    sc.onerror = () => toast('No se pudo cargar la lista de obras', 'error');
+    document.body.appendChild(sc);
+  }
+  function elegirObraDevolucion() {
+    const el = document.getElementById('dev-obra');
+    const cod = el.value.trim().split(' · ')[0].toUpperCase();
+    const o = obrasVigentes.find(x => x.codigo === cod);
+    if (o) el.value = o.codigo;
+    document.getElementById('dev-obra-nombre').textContent = o ? o.nombre : '';
+    if (o && el.dataset.cargada !== o.codigo) { el.dataset.cargada = o.codigo; cargarEntregasObra(o.codigo); }
+    if (!o && el.dataset.cargada) { el.dataset.cargada = ''; devLineas = []; devSel = null; pintarEntregasObra(); }
+  }
+
+  // ═══════════════════════════════════════
+  //  UBICAR: repisa y nivel primero, luego QR seguidos (02-12-2026)
+  // ═══════════════════════════════════════
+  let ubicSesion = [], ubicScanner = null, ubicUltimo = { cod: '', t: 0 }, ubicOcupado = false;
+  const normRepisa = s => String(s || '').trim().toUpperCase();
+  const normNivel = s => String(s || '').trim().toUpperCase();
+  function cargarUbicar() {
+    extraerRepisas();
+    document.getElementById('ubic-repisas').innerHTML = repisas.map(r => '<option value="' + r + '">').join('');
+    actualizarNivelesUbicar(); renderUbicSesion();
+  }
+  function actualizarNivelesUbicar() {
+    const r = normRepisa(document.getElementById('ubic-repisa').value);
+    const n = normNivel(document.getElementById('ubic-nivel').value);
+    const enRepisa = inventario.filter(a => normRepisa(a.repisa) === r);
+    const niveles = Array.from(new Set(enRepisa.map(a => normNivel(a.nivelRepisa)).filter(Boolean))).sort();
+    document.getElementById('ubic-niveles').innerHTML = niveles.map(x => '<option value="' + x + '">').join('');
+    const info = document.getElementById('ubic-info');
+    if (!r) { info.textContent = 'Repisas existentes: ' + (repisas.join(', ') || 'ninguna todavía') + '.'; return; }
+    const enNivel = enRepisa.filter(a => normNivel(a.nivelRepisa) === n).length;
+    info.innerHTML = (enRepisa.length ? 'Repisa <b>' + r + '</b>: ' + enRepisa.length + ' artículos; niveles ' + (niveles.join(', ') || '—') + '.'
+      : 'Repisa <b>' + r + '</b> es nueva: se crea con el primer artículo.')
+      + (n ? ' Nivel <b>' + n + '</b>: ' + (enNivel ? enNivel + ' artículos.' : 'nuevo.') : '');
+  }
+  async function ubicarArticulo(codLeido) {
+    const r = normRepisa(document.getElementById('ubic-repisa').value);
+    const n = normNivel(document.getElementById('ubic-nivel').value);
+    if (!r || !n) { toast('Primero indica la repisa y el nivel', 'error'); return; }
+    const a = inventario.find(x => x.cod === codLeido) || inventario.find(x => x.qr && x.qr.includes('data=' + codLeido));
+    const ult = document.getElementById('ubic-ultimo');
+    if (!a) { ult.innerHTML = '<div class="info-box naranja">❌ ' + codLeido + ' no está en el inventario.</div>'; toast('Código no encontrado: ' + codLeido, 'error'); return; }
+    const antes = { repisa: a.repisa || '', nivel: a.nivelRepisa || '' };
+    if (normRepisa(antes.repisa) === r && normNivel(antes.nivel) === n) {
+      ult.innerHTML = '<div class="info-box">ℹ️ <b>' + a.cod + '</b> ' + a.nombre + ' ya estaba en ' + r + '-' + n + '.</div>';
+      return;
+    }
+    ubicOcupado = true;
+    try {
+      await batchUpdate([{ range: 'INVENTARIO!F' + a.rowNum + ':G' + a.rowNum, values: [[r, n]] }]);
+      a.repisa = r; a.nivelRepisa = n;
+      ubicSesion.unshift({ cod: a.cod, nombre: a.nombre, rowNum: a.rowNum, repisa: r, nivel: n, antes: antes });
+      ult.innerHTML = '<div class="info-box" style="background:#e8f5e9;">✅ <b>' + a.cod + '</b> ' + a.nombre + ' → <b>' + r + '-' + n + '</b>'
+        + (antes.repisa ? ' (antes ' + antes.repisa + '-' + antes.nivel + ')' : '') + '</div>';
+      if (navigator.vibrate) navigator.vibrate(80);
+      extraerRepisas(); actualizarNivelesUbicar(); renderUbicSesion();
+    } catch (e) { toast('No se guardó ' + a.cod + ': ' + e.message, 'error'); }
+    finally { ubicOcupado = false; }
+  }
+  async function deshacerUbicacion(i) {
+    const u = ubicSesion[i]; if (!u) return;
+    try {
+      await batchUpdate([{ range: 'INVENTARIO!F' + u.rowNum + ':G' + u.rowNum, values: [[u.antes.repisa, u.antes.nivel]] }]);
+      const a = inventario.find(x => x.cod === u.cod); if (a) { a.repisa = u.antes.repisa; a.nivelRepisa = u.antes.nivel; }
+      ubicSesion.splice(i, 1); extraerRepisas(); actualizarNivelesUbicar(); renderUbicSesion();
+      toast('Deshecho: ' + u.cod, 'success');
+    } catch (e) { toast('No se pudo deshacer: ' + e.message, 'error'); }
+  }
+  function renderUbicSesion() {
+    const c = document.getElementById('ubic-sesion');
+    if (!ubicSesion.length) { c.innerHTML = '<div class="empty-state"><p>Aún no has ubicado artículos.</p></div>'; return; }
+    c.innerHTML = '<div style="font-size:12px;color:var(--texto-sec);margin-bottom:6px;">' + ubicSesion.length + ' artículo(s) ubicados</div>'
+      + ubicSesion.map((u, i) => '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--borde);font-size:13px;">'
+        + '<div style="flex:1"><b>' + u.cod + '</b> ' + u.nombre + '</div><div style="font-weight:700;color:var(--azul)">' + u.repisa + '-' + u.nivel + '</div>'
+        + '<button onclick="deshacerUbicacion(' + i + ')" style="background:none;border:1px solid var(--naranja);color:var(--naranja);border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer;">Deshacer</button></div>').join('');
+  }
+  function alternarEscanerUbicar() { if (ubicScanner) detenerEscanerUbicar(); else iniciarEscanerUbicar(); }
+  function iniciarEscanerUbicar() {
+    if (!normRepisa(document.getElementById('ubic-repisa').value) || !normNivel(document.getElementById('ubic-nivel').value)) { toast('Primero indica la repisa y el nivel', 'error'); return; }
+    if (typeof Html5Qrcode === 'undefined') { toast('Librería QR no disponible', 'error'); return; }
+    ubicScanner = new Html5Qrcode('ubic-reader');
+    ubicScanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 230, height: 230 } }, (txt) => {
+      const cod = String(txt).trim(); const ahora = Date.now();
+      if (ubicOcupado || (cod === ubicUltimo.cod && ahora - ubicUltimo.t < 3000)) return;  // evita leer dos veces el mismo QR
+      ubicUltimo = { cod: cod, t: ahora };
+      ubicarArticulo(cod.indexOf('data=') >= 0 ? decodeURIComponent(cod.split('data=')[1].split('&')[0]) : cod);
+    }, () => {}).then(() => { document.getElementById('ubic-btn-escanear').textContent = '⏹ Detener cámara'; })
+      .catch(e => { toast('Error al abrir cámara: ' + e, 'error'); ubicScanner = null; });
+  }
+  function detenerEscanerUbicar() {
+    const b = document.getElementById('ubic-btn-escanear'); if (b) b.textContent = '📷 Empezar a escanear';
+    if (ubicScanner) { const s = ubicScanner; ubicScanner = null; s.stop().then(() => s.clear()).catch(() => {}); }
+  }
+  function ubicarManual() {
+    const c = prompt('Código del artículo (ej. BRO004):');
+    if (c) ubicarArticulo(c.trim().toUpperCase());
+  }
+
+  // ═══════════════════════════════════════
+  //  TOMA DE INVENTARIO CON VARIAS TABLETS (02-12-2026)
+  //  · Cada conteo es una fila en CONTEOS (artículo, repisa, nivel, cantidad, tablet): agregar filas no choca entre tablets.
+  //  · Stock contado = suma del último conteo de cada ubicación (recontar la misma ubicación reemplaza, otra ubicación suma).
+  //  · Cada repisa la cuenta una sola tablet: reserva en TOMA_REPISAS que vence a los 20 min sin actividad.
+  //  · Antes de grabar se vuelve a leer lo que contaron las demás.
+  // ═══════════════════════════════════════
+  const MIN_RESERVA = 20;
+  let conteos = [], tomaReservas = [], miReserva = null;
+  const tomaActual = () => { const d = new Date(); return 'TOMA-' + d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+  const isoAhora = (min) => new Date(Date.now() + (min || 0) * 60000).toISOString();
+  const horaDe = iso => { try { return new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+  const escH = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function nombreTablet() {
+    let t = ''; try { t = localStorage.getItem('inv_tablet') || ''; } catch (e) {}
+    if (!t) {
+      t = (prompt('Nombre de esta tablet (ej: Tablet 1). Sirve para saber quién cuenta cada repisa:', 'Tablet ' + (Math.floor(Math.random() * 90) + 10)) || 'Tablet').trim();
+      try { localStorage.setItem('inv_tablet', t); } catch (e) {}
+    }
+    return t;
+  }
+  function cambiarNombreTablet() { try { localStorage.removeItem('inv_tablet'); } catch (e) {} const t = nombreTablet(); toast('Esta tablet ahora se llama «' + t + '»', 'success'); cargarRepisas(); }
+  async function leerRango(rango) {
+    const url = 'https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.SHEET_ID + '/values/' + encodeURIComponent(rango) + '?valueRenderOption=UNFORMATTED_VALUE';
+    const r = await fetch(url, { headers: { Authorization: 'Bearer ' + accessToken } });
+    if (!r.ok) throw new Error('Error ' + r.status + ' al leer ' + rango);
+    return (await r.json()).values || [];
+  }
+  async function appendRaw(tab, filas) {
+    const url = 'https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.SHEET_ID + '/values/' + encodeURIComponent(tab + '!A1') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS';
+    const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ values: filas }) });
+    if (!r.ok) throw new Error('Error ' + r.status + ' al guardar en ' + tab + (r.status === 400 ? ' (¿existe la pestaña?)' : ''));
+    return r.json();
+  }
+  async function batchRaw(updates) {
+    const url = 'https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.SHEET_ID + '/values:batchUpdate';
+    const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ valueInputOption: 'RAW', data: updates }) });
+    if (!r.ok) throw new Error('Error ' + r.status + ' al actualizar');
+    return r.json();
+  }
+  async function cargarConteos() {
+    const t = tomaActual();
+    const [c, r] = await Promise.all([leerRango('CONTEOS!A2:K30000'), leerRango('TOMA_REPISAS!A2:G10000')]);
+    conteos = c.filter(x => x[2] === t && x[3]).map(x => ({ id: x[0], fecha: String(x[1] || ''), cod: String(x[3]).trim().toUpperCase(), repisa: normRepisa(x[5]), nivel: normNivel(x[6]), cantidad: Number(x[7]) || 0, usuario: x[8] || '', tablet: x[9] || '' }));
+    tomaReservas = r.map((x, i) => ({ id: x[0], toma: x[1], repisa: normRepisa(x[2]), usuario: x[3] || '', tablet: x[4] || '', desde: String(x[5] || ''), hasta: String(x[6] || ''), fila: i + 2 })).filter(x => x.toma === t);
+    if (miReserva) { const m = tomaReservas.find(x => x.id === miReserva.id); if (m) miReserva = m; }
+  }
+  function ultimosPorUbicacion(cod) {
+    const m = {};
+    conteos.filter(c => c.cod === String(cod).toUpperCase()).forEach(c => { const k = c.repisa + '|' + c.nivel; if (!m[k] || m[k].fecha < c.fecha) m[k] = c; });
+    return Object.values(m).sort((a, b) => (a.repisa + a.nivel) < (b.repisa + b.nivel) ? -1 : 1);
+  }
+  const totalContado = cod => ultimosPorUbicacion(cod).reduce((s, c) => s + c.cantidad, 0);
+  const conteoEnRepisa = (cod, repisa) => ultimosPorUbicacion(cod).filter(c => c.repisa === normRepisa(repisa));
+  function reservaActiva(repisa) {
+    const ahora = isoAhora();
+    return tomaReservas.filter(r => r.repisa === normRepisa(repisa) && r.hasta > ahora)
+      .sort((a, b) => a.desde < b.desde ? -1 : a.desde > b.desde ? 1 : (String(a.id) < String(b.id) ? -1 : 1))[0] || null;
+  }
+  async function tomarRepisa(repisa) {
+    const tablet = nombreTablet(), usuario = nombreUsuario();
+    await cargarConteos();
+    let r = reservaActiva(repisa);
+    if (r && r.usuario === usuario && r.tablet === tablet) { miReserva = r; await renovarReserva(); return true; }
+    if (r) { alert('La repisa ' + repisa + ' la está contando ' + r.usuario + ' (' + r.tablet + ') desde las ' + horaDe(r.desde) + '\nElige otra repisa. Si esa tablet ya terminó o se apagó, la repisa se libera sola a las ' + horaDe(r.hasta)); return false; }
+    const id = 'R-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    await appendRaw('TOMA_REPISAS', [[id, tomaActual(), normRepisa(repisa), usuario, tablet, isoAhora(), isoAhora(MIN_RESERVA)]]);
+    await cargarConteos();
+    r = reservaActiva(repisa);
+    if (!r || r.id !== id) {   // otra tablet la tomó al mismo tiempo: gana la primera, la nuestra se libera
+      const mia = tomaReservas.find(x => x.id === id);
+      if (mia) await batchRaw([{ range: 'TOMA_REPISAS!G' + mia.fila, values: [[isoAhora()]] }]);
+      alert('La repisa ' + repisa + ' la tomó ' + (r ? r.usuario + ' (' + r.tablet + ')' : 'otra tablet') + ' un instante antes. Elige otra.');
+      return false;
+    }
+    miReserva = r;
+    return true;
+  }
+  async function renovarReserva() {
+    if (!miReserva) return;
+    miReserva.hasta = isoAhora(MIN_RESERVA);
+    try { await batchRaw([{ range: 'TOMA_REPISAS!G' + miReserva.fila, values: [[miReserva.hasta]] }]); } catch (e) { console.warn(e); }
+    pintarReserva();
+  }
+  async function liberarRepisa() {
+    if (!miReserva) return;
+    const r = miReserva; miReserva = null;
+    try { await batchRaw([{ range: 'TOMA_REPISAS!G' + r.fila, values: [[isoAhora()]] }]); } catch (e) { console.warn(e); }
+  }
+  function pintarReserva() {
+    const el = document.getElementById('inv-reserva-info'); if (!el) return;
+    el.innerHTML = miReserva ? '🔒 Esta repisa la cuentas tú (<b>' + escH(miReserva.tablet) + '</b>). Reservada hasta las ' + horaDe(miReserva.hasta) + '; se renueva con cada conteo. Al terminar, toca «Volver» para liberarla.' : '';
+  }
+  async function refrescarToma() {
+    cargarRepisas();
+    try { await cargarConteos(); } catch (e) { toast('No se pudo leer la toma: ' + e.message, 'error'); }
+    if (repisaActual) { articulosRepisa = articulosDeRepisa(repisaActual); renderizarArticulosRepisa(); pintarReserva(); } else cargarRepisas();
+  }
+  async function actualizarTodo() { await cargarInventario(); await refrescarToma(); }
+  function articulosDeRepisa(repisa) {
+    const R = normRepisa(repisa);
+    const cods = new Set(conteos.filter(c => c.repisa === R).map(c => c.cod));
+    return inventario.filter(a => normRepisa(a.repisa) === R || cods.has(String(a.cod).toUpperCase()));
+  }
+  async function hayTomaEnCurso() {
+    try { await cargarConteos(); } catch (e) { return true; }
+    const ahora = isoAhora();
+    const act = Array.from(new Set(tomaReservas.filter(r => r.hasta > ahora).map(r => r.repisa)));
+    if (!act.length) return true;
+    return confirm('Hay un conteo en curso (repisas: ' + act.join(', ') + ').\nSi registras este movimiento ahora, el conteo puede pisarlo. Lo recomendado es esperar a que termine.\n\n¿Registrar igual?');
+  }
+  async function recalcularTotalesToma() {
+    if (!esAdmin) { toast('Sin permisos de administrador', 'error'); return; }
+    await cargarConteos();
+    const cods = Array.from(new Set(conteos.map(c => c.cod)));
+    if (!cods.length) { toast('No hay conteos en ' + tomaActual(), 'error'); return; }
+    if (!confirm('Se escribirá en «Stock Nuevo» la suma contada de ' + cods.length + ' artículos de ' + tomaActual() + '. ¿Seguir?')) return;
+    const upd = [];
+    cods.forEach(cod => {
+      const a = inventario.find(x => String(x.cod).toUpperCase() === cod); if (!a) return;
+      const total = totalContado(cod), dif = total - a.stockAnterior;
+      upd.push({ range: 'INVENTARIO!I' + a.rowNum, values: [[total]] }, { range: 'INVENTARIO!R' + a.rowNum, values: [[dif === 0 ? 'OK' : 'DIFERENCIA']] });
+      a.stockNuevo = total; a.estado = dif === 0 ? 'OK' : 'DIFERENCIA';
+    });
+    for (let i = 0; i < upd.length; i += 400) await batchUpdate(upd.slice(i, i + 400));
+    toast('✅ Totales recalculados: ' + (upd.length / 2) + ' artículos', 'success');
+    actualizarStats(); cargarRepisas();
+  }
+
+  window.addEventListener('pagehide', () => { if (miReserva && accessToken) { try { fetch('https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.SHEET_ID + '/values:batchUpdate', { method: 'POST', keepalive: true, headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ valueInputOption: 'RAW', data: [{ range: 'TOMA_REPISAS!G' + miReserva.fila, values: [[new Date().toISOString()]] }] }) }); } catch (e) {} } });
+
   // ═══════════════════════════════════════
   //  API SHEETS
   // ═══════════════════════════════════════
@@ -1531,9 +2002,20 @@
     const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ accion, ...datos })
+      body: JSON.stringify({ accion, ...datos, token: accessToken || '', quien: quienCuenta() }) // el servidor verifica la sesión y el límite diario
     });
     const json = await res.json();
+    if (!json.ok && /^LIMITE:/.test(String(json.error || ''))) {
+      const m = String(json.error).replace(/^LIMITE:\s*/, '');
+      if (/Elige quién/.test(m)) pedirQuien(true);
+      throw new Error(m);
+    }
+    if (json.ok && json.uso) {
+      const u = json.uso;
+      if (u.personaHoy && u.personaHoy >= u.limitePersona * 0.9) toast('Llevas ' + u.personaHoy + ' de ' + u.limitePersona + ' fotos con IA hoy', 'warning');
+      else if (u.cuentaHoy >= u.limiteCuenta * 0.9) toast('La cuenta lleva ' + u.cuentaHoy + ' de ' + u.limiteCuenta + ' fotos con IA hoy', 'warning');
+    }
+    if (!json.ok && /^ACCESO:/.test(String(json.error || ''))) throw new Error(String(json.error).replace(/^ACCESO:\s*/, '') + ' (Salir y volver a entrar.)');
     if (!json.ok) throw new Error(json.error || 'Error en IA');
     return json.data;
   }
@@ -1744,6 +2226,24 @@
   }
  
   </script>
+
+<!-- Protección de datos personales (Ley 19.628 mod. Ley 21.719, DOC-SGC-016), 08-12-2026 -->
+<div id="lpdp-banner" role="dialog" aria-modal="true" aria-labelledby="lpdp-titulo">
+  <div class="lpdp-caja">
+    <h3 id="lpdp-titulo">🔒 Protección de datos personales</h3>
+    <p>Senercom Ltda. trata los datos personales que se ingresan en esta aplicación (nombre y correo de quienes cuentan, reciben, entregan o devuelven materiales, y fotos de bodega) solo para controlar el inventario de bodega y su trazabilidad hasta las obras. Se guardan en Google Drive de la empresa con acceso restringido y no se comparten con terceros ajenos a esa finalidad, salvo obligación legal.</p>
+    <p>Puede ejercer sus derechos de acceso, rectificación, supresión, oposición, portabilidad y bloqueo escribiendo a <strong>contacto@senercom.cl</strong>. El tratamiento se rige por la Ley N° 19.628, modificada por la Ley N° 21.719, y por la política DOC-SGC-016 de Senercom.</p>
+    <label><input type="checkbox" id="lpdp-check" onchange="document.getElementById('lpdp-btn').disabled=!this.checked"> Entiendo y acepto el tratamiento de los datos conforme a lo informado</label>
+    <button id="lpdp-btn" type="button" disabled onclick="aceptarLpdp()">Continuar</button>
+  </div>
+</div>
+<div class="pie-lpdp">Datos tratados conforme a la Ley N° 19.628, modificada por la Ley N° 21.719 · DOC-SGC-016 · contacto@senercom.cl</div>
+<script>
+  const LPDP_KEY = 'senercom_lpdp_inventario_v1';
+  function aceptarLpdp() { try { localStorage.setItem(LPDP_KEY, '1'); } catch (e) {} document.getElementById('lpdp-banner').style.display = 'none'; }
+  function verificarLpdp() { try { if (!localStorage.getItem(LPDP_KEY)) document.getElementById('lpdp-banner').style.display = 'flex'; } catch (e) {} }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', verificarLpdp); else verificarLpdp();
+</script>
 </body>
 </html>
  
