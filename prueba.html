@@ -111,6 +111,7 @@
     #toast.show{transform:translateX(-50%) translateY(0);}
     #toast.success{background:var(--verde);}
     #toast.error{background:var(--rojo);}
+    #toast.warning{background:#b7791f;}
     #offline-badge{display:none;background:var(--naranja);color:white;text-align:center;font-size:12px;padding:5px;font-weight:600;}
     body.offline #offline-badge{display:block;}
     .auth-row{display:flex;align-items:center;gap:10px;padding:10px 0;}
@@ -209,6 +210,7 @@
       <div class="header-sub" id="header-sub-text">PWA-ADQ-001 REV 0 · 03-12-2026 · SENERCOM Limitada</div>
     </div>
     <div id="header-user" style="font-size:11px;color:rgba(255,255,255,0.7);text-align:right;"></div>
+    <a id="header-quien" href="#" onclick="pedirQuien(true);return false;" style="display:none;font-size:11px;text-align:right;margin-left:8px;color:var(--naranja);"></a>
   </header>
  
   <div class="cuerpo">
@@ -447,6 +449,24 @@
         </div>
       </div>
  
+      <!-- Modal «¿Quién cuenta?» para cuentas compartidas (14-12-2026) -->
+      <div class="modal-overlay" id="modal-quien">
+        <div class="modal-card">
+          <div class="modal-header">
+            <span class="modal-title">👤 ¿Quién cuenta?</span>
+          </div>
+          <div class="modal-body">
+            <p style="font-size:13px;margin:0 0 10px;">Esta cuenta la usan varias personas. Elige tu nombre: queda en cada conteo y en el control de uso de la IA. Se recuerda en este equipo.</p>
+            <div class="field">
+              <label>Tu nombre</label>
+              <input type="text" id="quien-input" list="quien-lista" placeholder="Nombre y apellido" style="font-size:16px;">
+              <datalist id="quien-lista"></datalist>
+            </div>
+            <button class="btn-primary" onclick="guardarQuien()">Guardar</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Modal búsqueda manual de artículo para inventario -->
       <div class="modal-overlay" id="modal-busqueda-inv">
         <div class="modal-card">
@@ -676,19 +696,50 @@
       const data = await res.json();
       const rows = data.values || [];
       for (const row of rows) {
-        if (String(row[0]).trim() === 'AdminUsers') {
-          adminUsers = String(row[1]).split(',').map(e => e.trim().toLowerCase());
-          break;
-        }
+        if (String(row[0]).trim() === 'AdminUsers') adminUsers = String(row[1]).split(',').map(e => e.trim().toLowerCase());
+        if (String(row[0]).trim() === 'CuentasCompartidas') cuentasCompartidas = String(row[1]).split(',').map(e => e.trim().toLowerCase()).filter(Boolean);
+        if (String(row[0]).trim() === 'PersonasConteo') personasConteo = String(row[1]).split(',').map(e => e.trim()).filter(Boolean);
       }
       esAdmin = adminUsers.includes((usuarioInfo.email || '').toLowerCase());
+      pedirQuien(false);
       if (esAdmin) {
         const badge = document.createElement('span');
         badge.className = 'admin-badge';
         badge.textContent = 'ADMIN';
         document.getElementById('auth-name').appendChild(badge);
       }
-    } catch(e) { esAdmin = false; }
+    } catch(e) { esAdmin = false; pedirQuien(false); }
+  }
+
+  // ── Cuenta compartida: «¿Quién cuenta?» (14-12-2026) ──
+  // En las cuentas de CuentasCompartidas (CONFIG; por defecto inventario@senercom.cl) varias personas
+  // entran con la misma cuenta. Cada una elige su nombre (se guarda en este equipo) y queda en los
+  // conteos como «Nombre (cuenta)». El servidor limita el uso diario de IA por persona y por cuenta.
+  let cuentasCompartidas = ['inventario@senercom.cl'], personasConteo = [];
+  function emailActual() { return ((usuarioInfo && usuarioInfo.email) || '').toLowerCase(); }
+  function esCuentaCompartida() { return cuentasCompartidas.includes(emailActual()); }
+  function quienCuenta() { return esCuentaCompartida() ? (localStorage.getItem('sn_quien_' + emailActual()) || '') : ''; }
+  function nombreUsuario() {
+    if (!usuarioInfo) return 'Usuario';
+    if (esCuentaCompartida()) return (quienCuenta() || 'Sin nombre') + ' (' + emailActual() + ')';
+    return usuarioInfo.name || 'Usuario';
+  }
+  function pedirQuien(forzar) {
+    const a = document.getElementById('header-quien');
+    if (!esCuentaCompartida()) { a.style.display = 'none'; return; }
+    const q = quienCuenta();
+    a.style.display = ''; a.textContent = '👤 ' + (q || 'Elegir quién cuenta') + ' · cambiar';
+    if (q && !forzar) return;
+    document.getElementById('quien-lista').innerHTML = personasConteo.map(n => '<option value="' + n.replace(/"/g, '') + '">').join('');
+    document.getElementById('quien-input').value = q;
+    abrirModal('modal-quien');
+  }
+  function guardarQuien() {
+    const v = document.getElementById('quien-input').value.replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ .'-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (v.split(' ').length < 2) { toast('Escribe nombre y apellido', 'error'); return; }
+    localStorage.setItem('sn_quien_' + emailActual(), v);
+    cerrarModal('modal-quien'); pedirQuien(false);
+    toast('Contando como ' + v);
   }
  
   function mostrarDashboard() {
@@ -1039,7 +1090,7 @@
     const repisa = normRepisa((repisaInput && repisaInput.value.trim()) || repisaActual || a.repisa);
     const nivel = normNivel((nivelInput && nivelInput.value.trim()) || a.nivelRepisa);
     if (!repisa) { toast('Indique la repisa donde contó el artículo', 'error'); return; }
-    const usuario = usuarioInfo ? usuarioInfo.name : 'Usuario';
+    const usuario = nombreUsuario();
     const tablet = nombreTablet();
     const fecha = new Date();
     const fechaStr = fecha.toLocaleDateString('es-CL') + ' ' + fecha.toLocaleTimeString('es-CL', {hour:'2-digit',minute:'2-digit'});
@@ -1309,7 +1360,7 @@
       const guia = document.getElementById('rec-guia').value;
       const proveedor = document.getElementById('rec-proveedor').value;
       const obs = document.getElementById('rec-obs').value;
-      const usuario = usuarioInfo ? usuarioInfo.name : 'Usuario';
+      const usuario = nombreUsuario();
       const precioUnit = parseFloat(document.getElementById('rec-precio-unitario')?.value) || 0;
       // Actualizar UltimoPrecio en INVENTARIO si hay precio
       if (articulo && precioUnit > 0) {
@@ -1390,7 +1441,7 @@
       const responsable = document.getElementById('dev-responsable').value;
       const estado = document.getElementById('dev-estado').value;
       const obs = document.getElementById('dev-obs').value;
-      const usuario = usuarioInfo ? usuarioInfo.name : 'Usuario';
+      const usuario = nombreUsuario();
       await appendRow('DEVOLUCIONES', [fecha, cod, articulo ? articulo.nombre : '', cantidad, articulo ? articulo.unidad : 'UN', obra, responsable, estado, usuario, obs, new Date().toLocaleString('es-CL')]);
       await appendRow('HISTORIAL', [fecha, articulo ? articulo.nombre : cod, 'DEVOLUCION', cantidad, cod, usuario, obs]);
       if (articulo) {
@@ -1492,7 +1543,7 @@
   }
   async function guardarDevolucionEGR(obraSel, cantidad, fecha) {
     const btn = document.getElementById('btn-guardar-devolucion');
-    const usuario = usuarioInfo ? usuarioInfo.name : 'Usuario';
+    const usuario = nombreUsuario();
     const estado = document.getElementById('dev-estado').value, responsable = document.getElementById('dev-responsable').value, obs = document.getElementById('dev-obs').value;
     const l = devSel;
     try {
@@ -1695,7 +1746,7 @@
       .sort((a, b) => a.desde < b.desde ? -1 : a.desde > b.desde ? 1 : (String(a.id) < String(b.id) ? -1 : 1))[0] || null;
   }
   async function tomarRepisa(repisa) {
-    const tablet = nombreTablet(), usuario = usuarioInfo ? usuarioInfo.name : 'Usuario';
+    const tablet = nombreTablet(), usuario = nombreUsuario();
     await cargarConteos();
     let r = reservaActiva(repisa);
     if (r && r.usuario === usuario && r.tablet === tablet) { miReserva = r; await renovarReserva(); return true; }
@@ -1952,9 +2003,19 @@
     const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ accion, ...datos, token: accessToken || '' }) // el servidor verifica la sesión
+      body: JSON.stringify({ accion, ...datos, token: accessToken || '', quien: quienCuenta() }) // el servidor verifica la sesión y el límite diario
     });
     const json = await res.json();
+    if (!json.ok && /^LIMITE:/.test(String(json.error || ''))) {
+      const m = String(json.error).replace(/^LIMITE:\s*/, '');
+      if (/Elige quién/.test(m)) pedirQuien(true);
+      throw new Error(m);
+    }
+    if (json.ok && json.uso) {
+      const u = json.uso;
+      if (u.personaHoy && u.personaHoy >= u.limitePersona * 0.9) toast('Llevas ' + u.personaHoy + ' de ' + u.limitePersona + ' fotos con IA hoy', 'warning');
+      else if (u.cuentaHoy >= u.limiteCuenta * 0.9) toast('La cuenta lleva ' + u.cuentaHoy + ' de ' + u.limiteCuenta + ' fotos con IA hoy', 'warning');
+    }
     if (!json.ok && /^ACCESO:/.test(String(json.error || ''))) throw new Error(String(json.error).replace(/^ACCESO:\s*/, '') + ' (Salir y volver a entrar.)');
     if (!json.ok) throw new Error(json.error || 'Error en IA');
     return json.data;
