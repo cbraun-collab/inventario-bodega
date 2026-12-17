@@ -14,6 +14,8 @@
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
   <style>
     :root {
       --azul:#003B49;--naranja:#CF4520;--azul-claro:#005f70;
@@ -411,6 +413,38 @@
         <button class="inner-tab active" onclick="cambiarTab(this,'tab-reporte-inv')">📋 Inventario</button>
         <button class="inner-tab" onclick="cambiarTab(this,'tab-reporte-mov')">📊 Movimientos</button>
         <button class="inner-tab" onclick="cambiarTab(this,'tab-reporte-diff')">⚠️ Diferencias</button>
+        <button class="inner-tab" onclick="cambiarTab(this,'tab-reporte-df')">🔄 Comparar con Defontana</button>
+        <button class="inner-tab" onclick="cambiarTab(this,'tab-reporte-etq')">🏷 Etiquetas QR</button>
+      </div>
+      <!-- M1 (17-12-2026): comparación Defontana ↔ app. Solo lee: no escribe en la planilla ni en Defontana -->
+      <div id="tab-reporte-df" style="display:none;">
+        <div class="card"><div class="card-title">🔄 Comparar con Defontana</div>
+          <div class="info-box">Elige la descarga de stock de Defontana (por ejemplo «STOCK DICIEMBRE 2026.xlsx», de la carpeta «DATOS DESCARGADOS DE DEFONTANA»). El archivo se lee solo en este equipo: no se sube ni se cambia nada, ni en la planilla ni en Defontana. Sirve para dejar los códigos definidos antes de imprimir etiquetas y antes de la toma.</div>
+          <input type="file" id="df-archivo" accept=".xlsx,.xls,.csv" onchange="compararConDefontana(this.files[0])" style="margin:8px 0;font-size:13px;">
+          <div id="df-bodega-box" style="display:none;margin-bottom:8px;font-size:13px;">Bodega de Defontana: <select id="df-bodega" onchange="renderComparacionDF()" style="padding:6px;border-radius:6px;"></select></div>
+          <div id="df-resultado"></div>
+        </div>
+      </div>
+      <!-- M2 (17-12-2026): etiquetas QR desde la app, mismo formato que las impresas el 17-12 -->
+      <div id="tab-reporte-etq" style="display:none;">
+        <div class="card"><div class="card-title">🏷 Etiquetas QR</div>
+          <div class="info-box">El QR lleva solo el código del artículo: la etiqueta sirve aunque cambie el nombre, la repisa o el stock. Formato igual a las etiquetas impresas el 17-12: chica 7×3 cm (18 por hoja A4) o grande 10×6 cm (8 por hoja).</div>
+          <div style="font-size:13px;margin:8px 0;">
+            <label><input type="radio" name="etq-origen" value="repisa" checked onchange="cambiarOrigenEtiquetas()"> Por repisa</label>&nbsp;&nbsp;
+            <label><input type="radio" name="etq-origen" value="codigos" onchange="cambiarOrigenEtiquetas()"> Lista de códigos</label>&nbsp;&nbsp;
+            <label><input type="radio" name="etq-origen" value="sinrepisa" onchange="cambiarOrigenEtiquetas()"> Artículos sin repisa</label>
+          </div>
+          <div id="etq-repisa-box"><select id="etq-repisa" style="width:100%;padding:10px;border:1.5px solid var(--borde);border-radius:8px;font-size:14px;"></select></div>
+          <div id="etq-codigos-box" style="display:none;">
+            <textarea id="etq-codigos" rows="6" placeholder="Un código por línea (o separados por coma). Ej.: MAT097018" style="width:100%;padding:10px;border:1.5px solid var(--borde);border-radius:8px;font-size:13px;font-family:monospace;box-sizing:border-box;"></textarea>
+          </div>
+          <div style="font-size:13px;margin:8px 0;">Tamaño:
+            <label><input type="radio" name="etq-tam" value="chica" checked> Chica 7×3 cm</label>&nbsp;&nbsp;
+            <label><input type="radio" name="etq-tam" value="grande"> Grande 10×6 cm</label>
+          </div>
+          <button class="btn-primary" onclick="imprimirEtiquetasDesdeInforme()">🖨 Generar PDF de etiquetas</button>
+          <div id="etq-resultado" style="margin-top:10px;font-size:13px;"></div>
+        </div>
       </div>
       <div id="tab-reporte-inv">
         <div class="card"><div class="card-title">📋 Estado del inventario</div><div id="reporte-inv-content"><div class="empty-state"><div class="empty-icon">🔄</div><p>Cargue el inventario desde Inicio</p></div></div></div>
@@ -648,7 +682,7 @@
   function cambiarTab(btn, tabId) {
     document.querySelectorAll('.inner-tab').forEach(t => t.classList.remove('active'));
     btn.classList.add('active');
-    ['tab-reporte-inv','tab-reporte-mov','tab-reporte-diff'].forEach(id => {
+    ['tab-reporte-inv','tab-reporte-mov','tab-reporte-diff','tab-reporte-df','tab-reporte-etq'].forEach(id => {
       document.getElementById(id).style.display = id === tabId ? 'block' : 'none';
     });
   }
@@ -820,6 +854,7 @@
         nivelRepisa:  r[6]  || '',
         stockAnterior: parseFloat(r[7]) || 0,
         stockNuevo:   parseFloat(r[8])  || 0,
+        tieneStockNuevo: r[8] !== undefined && String(r[8]).trim() !== '',
         unidad:       r[9]  || 'UN',
         fotos:        r[12] || '',
         contabilizado: r[13] || '',
@@ -905,7 +940,7 @@
     let qrImg = '';
     if (a.qr) qrImg = '<div style="text-align:center;margin-bottom:10px;"><img src="' + a.qr + '" style="width:120px;height:120px;" onerror="this.style.display=\'none\'"></div>';
     let adminBtns = '';
-    if (esAdmin && a.qr) {
+    if (esAdmin) {
       adminBtns = '<button class="btn-primary" style="background:#546e7a;margin-top:0;font-size:13px;" onclick="cerrarModal(\'modal-articulo\');imprimirQRArticulo(\'' + a.cod + '\')">'
         + '🖨 Reimprimir QR</button>';
     }
@@ -1246,70 +1281,273 @@
   //  IMPRIMIR QR ETIQUETAS
   // ═══════════════════════════════════════
   function imprimirQRRepisa() {
-    const arts = repisaActual ? inventario.filter(a => a.repisa === repisaActual && a.qr) : [];
-    if (arts.length === 0) { toast('No hay artículos con QR en esta repisa', 'error'); return; }
+    const arts = repisaActual ? inventario.filter(a => a.repisa === repisaActual) : [];
+    if (arts.length === 0) { toast('No hay artículos en esta repisa', 'error'); return; }
     generarPDFEtiquetas(arts, 'QR_' + repisaActual);
   }
- 
+
   function imprimirQRArticulo(cod) {
     const a = inventario.find(x => x.cod === cod);
-    if (!a || !a.qr) { toast('Artículo sin QR', 'error'); return; }
+    if (!a) { toast('Artículo no encontrado', 'error'); return; }
     generarPDFEtiquetas([a], 'QR_' + cod);
   }
- 
-  function generarPDFEtiquetas(arts, nombre) {
-    const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
-    const PW = 215.9, PH = 279.4;
-    const COLS = 4, ROWS = 5;
-    const MW = 8, MH = 10;
-    const CW = (PW - MW*2) / COLS;
-    const CH = (PH - MH*2) / ROWS;
-    let idx = 0;
- 
-    const cargarYDibujar = (artIdx, pagArt) => {
-      if (artIdx >= arts.length) {
-        doc.save(nombre + '.pdf');
-        toast('✅ PDF generado — ' + arts.length + ' etiquetas', 'success');
-        return;
-      }
-      const a = arts[artIdx];
-      const col = pagArt % COLS;
-      const row = Math.floor(pagArt / COLS);
-      if (pagArt > 0 && pagArt % (COLS*ROWS) === 0) doc.addPage();
-      const x = MW + col * CW;
-      const y = MH + (row % ROWS) * CH;
-      doc.setDrawColor(200,200,200);
-      doc.setLineWidth(0.2);
-      doc.rect(x, y, CW, CH);
-      // Logo SENERCOM texto
-      doc.setFontSize(5);
-      doc.setTextColor(0, 59, 73);
-      doc.setFont('helvetica', 'bold');
-      doc.text('SENERCOM', x + CW/2, y + 3, {align:'center'});
-      // QR image
-      try {
-        doc.addImage(a.qr, 'PNG', x + (CW-28)/2, y + 4, 28, 28);
-      } catch(e) {}
-      // Código
-      doc.setFontSize(6);
-      doc.setTextColor(0,0,0);
-      doc.setFont('helvetica', 'bold');
-      const codTxt = doc.splitTextToSize(a.cod, CW - 4);
-      doc.text(codTxt, x + CW/2, y + 34, {align:'center'});
-      // Descripción
-      doc.setFontSize(5);
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(80,80,80);
-      const descTxt = doc.splitTextToSize(a.nombre.substring(0,50), CW - 4);
-      doc.text(descTxt.slice(0,2), x + CW/2, y + 38, {align:'center'});
- 
-      cargarYDibujar(artIdx + 1, pagArt + 1);
-    };
- 
-    cargarYDibujar(0, 0);
+
+  // ═══════════════════════════════════════
+  //  M2 (17-12-2026): ETIQUETAS QR DESDE LA APP
+  //  Mismo formato que etiquetas_qr_bodega.py (las impresas el 17-12):
+  //  QR a la izquierda con el código debajo; logo, SENERCOM, código y nombre a la derecha.
+  //  El QR se dibuja aquí mismo (qrcode-generator), sin pedir imágenes a otro sitio.
+  // ═══════════════════════════════════════
+  let _logoEtiqueta = null;
+  async function logoEtiqueta() {
+    if (_logoEtiqueta !== null) return _logoEtiqueta;
+    try {
+      const b = await (await fetch('logo.png', { cache: 'force-cache' })).blob();
+      _logoEtiqueta = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ok(''); r.readAsDataURL(b); });
+    } catch (e) { _logoEtiqueta = ''; }
+    return _logoEtiqueta;
   }
- 
+
+  // Revisa antes de imprimir: vacíos, espacios o minúsculas y repetidos no se imprimen
+  function revisarCodigosEtiqueta(arts) {
+    const vistos = {}, buenos = [], malos = [];
+    arts.forEach(a => {
+      const c = String(a.cod || '');
+      if (!c.trim()) { malos.push({ cod: '(vacío)', nombre: a.nombre || '', motivo: 'sin código' }); return; }
+      if (c !== c.trim() || /\s/.test(c) || c !== c.toUpperCase()) { malos.push({ cod: c, nombre: a.nombre || '', motivo: 'código con espacios o minúsculas' }); return; }
+      if (vistos[c]) { malos.push({ cod: c, nombre: a.nombre || '', motivo: 'código repetido' }); return; }
+      vistos[c] = 1; buenos.push(a);
+    });
+    return { buenos, malos };
+  }
+
+  function dibujarQR(doc, texto, x, y, lado) {
+    const q = qrcode(0, 'M'); q.addData(texto); q.make();
+    const n = q.getModuleCount(), m = lado / n;
+    doc.setFillColor(0, 0, 0);
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) doc.rect(x + c * m, y + r * m, m + 0.01, m + 0.01, 'F');
+  }
+
+  async function generarPDFEtiquetas(arts, nombre, grande) {
+    if (typeof qrcode === 'undefined' || !window.jspdf) { toast('No se cargaron las bibliotecas de QR o PDF. Revisa la conexión y recarga.', 'error'); return null; }
+    const { buenos, malos } = revisarCodigosEtiqueta(arts);
+    if (!buenos.length) { toast('No hay códigos válidos para imprimir', 'error'); return { buenos, malos }; }
+    const logo = await logoEtiqueta();
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const PW = 210, PH = 297;
+    const W = grande ? 100 : 70, H = grande ? 60 : 30, COLS = 2, ROWS = grande ? 4 : 9;
+    const mx = (PW - COLS * W) / 2, my = (PH - ROWS * H) / 2;
+    const pad = grande ? 2.5 : 1.8, qLado = H - 2 * pad - (grande ? 4 : 3);
+    const pt = v => v * 0.3528;   // puntos → mm
+    buenos.forEach((a, i) => {
+      const k = i % (COLS * ROWS);
+      if (i && k === 0) doc.addPage();
+      const x = mx + (k % COLS) * W, y = my + Math.floor(k / COLS) * H;
+      doc.setDrawColor(204, 204, 204); doc.setLineWidth(0.1); doc.rect(x, y, W, H);   // línea de corte
+      dibujarQR(doc, a.cod, x + pad, y + pad, qLado);
+      doc.setFont('courier', 'bold'); doc.setFontSize(grande ? 7 : 5.5); doc.setTextColor(0, 0, 0);
+      doc.text(a.cod, x + pad + qLado / 2, y + H - pad - 0.8, { align: 'center' });
+      const tx = x + pad + qLado + (grande ? 3 : 2), tw = x + W - pad - tx;
+      let ty = y + pad;
+      if (logo) {
+        const lh = grande ? 8 : 5, lw = lh * 1.0;
+        try { doc.addImage(logo, 'PNG', tx, ty, lw, lh); } catch (e) {}
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(grande ? 11 : 7.5); doc.setTextColor(207, 69, 32);
+        doc.text('SENERCOM', tx + lw + 1.2, ty + lh * 0.68);
+        ty += lh + (grande ? 1.5 : 0.8);
+      }
+      const tc = grande ? 15 : 10.5;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(tc); doc.setTextColor(0, 59, 73);
+      ty += pt(tc) * 0.85; doc.text(a.cod, tx, ty);
+      const tn = grande ? 9.5 : 6.0, maxL = grande ? 4 : 3;
+      doc.setFontSize(tn); doc.setTextColor(0, 0, 0);
+      let lineas = doc.splitTextToSize(String(a.nombre || '').toUpperCase(), tw);
+      if (lineas.length > maxL) { lineas = lineas.slice(0, maxL); lineas[maxL - 1] = lineas[maxL - 1].replace(/.{0,1}$/, '') + '…'; }
+      lineas.forEach(l => { ty += pt(tn) * 1.15; doc.text(l, tx, ty); });
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(grande ? 6 : 5); doc.setTextColor(207, 69, 32);
+      doc.text('Bodega SENERCOM' + (a.unidad ? '  ·  Unidad: ' + a.unidad : ''), tx, y + H - pad - 0.5);
+    });
+    doc.save(nombre + '.pdf');
+    toast('✅ PDF generado — ' + buenos.length + ' etiquetas' + (malos.length ? ' (' + malos.length + ' sin imprimir)' : ''), 'success');
+    return { buenos, malos };
+  }
+
+  function llenarRepisasEtiquetas() {
+    const sel = document.getElementById('etq-repisa'); if (!sel) return;
+    const lista = Array.from(new Set(inventario.map(a => a.repisa).filter(Boolean))).sort();
+    sel.innerHTML = lista.length ? lista.map(r => '<option value="' + escH(r) + '">' + escH(r) + ' (' + inventario.filter(a => a.repisa === r).length + ')</option>').join('')
+      : '<option value="">Aún no hay artículos con repisa (se asignan en «Ubicar»)</option>';
+  }
+
+  function cambiarOrigenEtiquetas() {
+    const o = (document.querySelector('input[name="etq-origen"]:checked') || {}).value;
+    document.getElementById('etq-repisa-box').style.display = o === 'repisa' ? '' : 'none';
+    document.getElementById('etq-codigos-box').style.display = o === 'codigos' ? '' : 'none';
+  }
+
+  async function imprimirEtiquetasDesdeInforme() {
+    const o = (document.querySelector('input[name="etq-origen"]:checked') || {}).value;
+    const grande = (document.querySelector('input[name="etq-tam"]:checked') || {}).value === 'grande';
+    const out = document.getElementById('etq-resultado');
+    let arts = [], nombre = 'ETIQUETAS_QR';
+    if (o === 'repisa') {
+      const r = document.getElementById('etq-repisa').value;
+      if (!r) { toast('Elige una repisa', 'error'); return; }
+      arts = inventario.filter(a => a.repisa === r); nombre += '_' + r;
+    } else if (o === 'sinrepisa') {
+      arts = inventario.filter(a => !a.repisa); nombre += '_SIN_REPISA';
+    } else {
+      const cods = document.getElementById('etq-codigos').value.split(/[\n,;]+/).map(s => s.replace(/\r/g, '')).filter(s => s.trim());
+      if (!cods.length) { toast('Escribe al menos un código', 'error'); return; }
+      const noEsta = [];
+      arts = cods.map(c => {
+        const cc = c.trim().toUpperCase();   // lo escrito a mano se busca sin importar mayúsculas
+        const a = inventario.find(x => x.cod.toUpperCase() === cc);
+        if (a) return a;
+        const d = _dfDatos && Object.values(_dfDatos.porCod).find(x => x.cod.toUpperCase() === cc);
+        if (d) return { cod: d.cod, nombre: d.desc, unidad: d.unidad };
+        noEsta.push(c.trim()); return null;
+      }).filter(Boolean);
+      nombre += '_CODIGOS';
+      if (noEsta.length) out.innerHTML = '<div class="info-box naranja">No están en la app ni en la última comparación con Defontana (no se imprimen): ' + noEsta.map(escH).join(', ') + '</div>';
+      else out.innerHTML = '';
+      if (!arts.length) return;
+    }
+    if (!arts.length) { toast('No hay artículos para imprimir', 'error'); return; }
+    const res = await generarPDFEtiquetas(arts, nombre + '_' + new Date().toISOString().slice(0, 10), grande);
+    if (res && res.malos.length) out.innerHTML += '<div class="info-box naranja"><strong>' + res.malos.length + ' sin imprimir (revisar con Luis):</strong><br>' + res.malos.slice(0, 100).map(m => escH(m.cod) + ' · ' + escH(String(m.nombre).slice(0, 50)) + ' · ' + m.motivo).join('<br>') + '</div>';
+  }
+
+  // ═══════════════════════════════════════
+  //  M1 (17-12-2026): COMPARAR CON DEFONTANA
+  //  Lee la descarga de stock de Defontana en este equipo (SheetJS) y la compara con INVENTARIO.
+  //  No escribe nada: ni en la planilla ni en Defontana.
+  // ═══════════════════════════════════════
+  let _dfDatos = null;
+  const _normDF = s => String(s || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  const _clave = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, '');
+  const _num = v => { if (typeof v === 'number') return v; let s = String(v || '').trim(); if (!s) return 0; if (/,\d+$/.test(s) && !/\./.test(s)) s = s.replace(',', '.'); else if (/\.\d{3}(,|$)/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(/,/g, ''); const n = parseFloat(s); return isNaN(n) ? 0 : n; };
+  const _redondo = n => Math.round(n * 1000) / 1000;
+
+  async function compararConDefontana(archivo) {
+    const out = document.getElementById('df-resultado');
+    if (!archivo) return;
+    if (typeof XLSX === 'undefined') { toast('No se cargó el lector de Excel. Revisa la conexión y recarga.', 'error'); return; }
+    if (!inventario.length) { toast('Primero carga el inventario (Panel de control)', 'error'); return; }
+    out.innerHTML = '<div class="empty-state"><p>Leyendo ' + escH(archivo.name) + '…</p></div>';
+    try {
+      const wb = XLSX.read(await archivo.arrayBuffer(), { type: 'array' });
+      const filas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+      let h = -1, ic, id, ib, inb, is, iu;
+      for (let i = 0; i < Math.min(30, filas.length); i++) {
+        const n = filas[i].map(_clave);
+        ic = n.findIndex(x => ['codarticulo', 'codigo', 'codigoarticulo', 'articulo'].includes(x));
+        if (ic >= 0) {
+          h = i;
+          id = n.findIndex(x => x.startsWith('descripcion'));
+          ib = n.findIndex(x => x === 'codbodega' || x === 'bodega');
+          inb = n.findIndex(x => x === 'nombrebodega');
+          is = n.findIndex(x => x.startsWith('saldo') || x === 'stock');
+          iu = n.findIndex(x => x.startsWith('unidad') || x === 'umedida');
+          break;
+        }
+      }
+      if (h < 0 || is < 0) { out.innerHTML = '<div class="info-box naranja">No encontré las columnas «CodArticulo» y «Saldo Stock» en las primeras 30 filas. ¿Es la descarga de stock de Defontana?</div>'; return; }
+      const lineas = [];
+      filas.slice(h + 1).forEach(r => {
+        const cod = String(r[ic] || '').trim(); if (!cod) return;
+        lineas.push({ cod, desc: String(r[id] || '').trim(), bodega: String((inb >= 0 ? r[inb] : '') || (ib >= 0 ? r[ib] : '') || '').trim(), saldo: _num(r[is]), unidad: String(iu >= 0 ? r[iu] : '').trim() });
+      });
+      const bodegas = Array.from(new Set(lineas.map(l => l.bodega).filter(Boolean))).sort();
+      _dfDatos = { archivo: archivo.name, lineas, bodegas, porCod: {} };
+      const sel = document.getElementById('df-bodega');
+      sel.innerHTML = '<option value="">Todas (' + bodegas.length + ')</option>' + bodegas.map(b => '<option value="' + escH(b) + '">' + escH(b) + '</option>').join('');
+      document.getElementById('df-bodega-box').style.display = bodegas.length > 1 ? '' : 'none';
+      renderComparacionDF();
+    } catch (e) {
+      out.innerHTML = '<div class="info-box naranja">No se pudo leer el archivo: ' + escH(e.message) + '</div>';
+    }
+  }
+
+  function calcularComparacionDF() {
+    const bod = document.getElementById('df-bodega').value;
+    const df = {}, repetidos = [];
+    _dfDatos.lineas.filter(l => !bod || l.bodega === bod).forEach(l => {
+      const o = df[l.cod];
+      if (o) { o.saldo = _redondo(o.saldo + l.saldo); if (l.bodega && !o.bodegas.includes(l.bodega)) o.bodegas.push(l.bodega); else repetidos.push(l.cod); }
+      else df[l.cod] = { cod: l.cod, desc: l.desc, unidad: l.unidad, saldo: l.saldo, bodegas: l.bodega ? [l.bodega] : [] };
+    });
+    _dfDatos.porCod = df;
+    const app = {}; inventario.forEach(a => { app[a.cod] = a; });
+    const filas = []; let iguales = 0;
+    Object.values(df).forEach(d => {
+      const a = app[d.cod];
+      if (!a) { filas.push({ tipo: 'Solo en Defontana', cod: d.cod, descDF: d.desc, descApp: '', uDF: d.unidad, uApp: '', sDF: d.saldo, sApp: '', que: d.saldo ? 'Código nuevo con stock: agregar a la app e imprimir su etiqueta' : 'Sin stock en Defontana: revisar si se agrega' }); return; }
+      const sApp = a.tieneStockNuevo ? a.stockNuevo : a.stockAnterior;
+      let dif = false;
+      if (_normDF(a.nombre) !== _normDF(d.desc)) { dif = true; filas.push({ tipo: 'Descripción distinta', cod: d.cod, descDF: d.desc, descApp: a.nombre, uDF: d.unidad, uApp: a.unidad, sDF: d.saldo, sApp, que: 'La descripción de la app se mantiene salvo que Carlos apruebe cambiarla' }); }
+      if (d.unidad && _normDF(a.unidad) !== _normDF(d.unidad)) { dif = true; filas.push({ tipo: 'Unidad distinta', cod: d.cod, descDF: d.desc, descApp: a.nombre, uDF: d.unidad, uApp: a.unidad, sDF: d.saldo, sApp, que: 'Corregir para que la guía de despacho salga con la unidad de Defontana' }); }
+      if (_redondo(sApp) !== _redondo(d.saldo)) { dif = true; filas.push({ tipo: 'Stock distinto', cod: d.cod, descDF: d.desc, descApp: a.nombre, uDF: d.unidad, uApp: a.unidad, sDF: d.saldo, sApp, que: 'Diferencia app − Defontana: ' + _redondo(sApp - d.saldo) + '. Se confirma en la toma de inventario' }); }
+      if (!dif) iguales++;
+    });
+    inventario.forEach(a => { if (!df[a.cod]) filas.push({ tipo: 'Solo en la app', cod: a.cod, descDF: '', descApp: a.nombre, uDF: '', uApp: a.unidad, sDF: '', sApp: a.tieneStockNuevo ? a.stockNuevo : a.stockAnterior, que: bod ? 'No está en esta bodega de Defontana' : 'No se borra: queda en la app y se revisa en el conteo' }); });
+    return { filas, iguales, totalDF: Object.keys(df).length, repetidos, bod };
+  }
+
+  const TIPOS_DF = ['Solo en Defontana', 'Solo en la app', 'Stock distinto', 'Unidad distinta', 'Descripción distinta'];
+  let _dfFiltro = '';
+  function renderComparacionDF(filtro) {
+    if (!_dfDatos) return;
+    if (filtro !== undefined) _dfFiltro = filtro;
+    const c = calcularComparacionDF();
+    const cuenta = t => c.filas.filter(f => f.tipo === t).length;
+    const vis = _dfFiltro ? c.filas.filter(f => f.tipo === _dfFiltro) : c.filas;
+    const nuevos = c.filas.filter(f => f.tipo === 'Solo en Defontana' && f.sDF).map(f => f.cod);
+    const td = 'style="padding:5px 6px;border-bottom:1px solid var(--fondo);vertical-align:top;"';
+    document.getElementById('df-resultado').innerHTML =
+      '<div style="font-size:12px;color:var(--texto-sec);margin-bottom:8px;">Archivo: <b>' + escH(_dfDatos.archivo) + '</b>' + (c.bod ? ' · bodega <b>' + escH(c.bod) + '</b>' : '') + ' · ' + c.totalDF + ' códigos en Defontana · ' + inventario.length + ' en la app · <b>' + c.iguales + ' iguales</b></div>'
+      + (c.repetidos.length ? '<div class="info-box naranja">Códigos repetidos dentro de la descarga (se sumaron): ' + Array.from(new Set(c.repetidos)).slice(0, 30).map(escH).join(', ') + '</div>' : '')
+      + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">'
+      + ['', ...TIPOS_DF].map(t => '<button onclick="renderComparacionDF(\'' + t + '\')" style="border:1.5px solid ' + (_dfFiltro === t ? 'var(--naranja)' : 'var(--borde)') + ';background:#fff;border-radius:16px;padding:5px 10px;font-size:12px;cursor:pointer;">' + (t || 'Todo') + ' <b>' + (t ? cuenta(t) : c.filas.length) + '</b></button>').join('')
+      + '</div>'
+      + '<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">'
+      + '<button class="btn-primary" style="margin-top:0;flex:1;font-size:13px;" onclick="descargarComparacionDF()">⬇️ Descargar Excel</button>'
+      + (nuevos.length ? '<button class="btn-primary" style="margin-top:0;flex:1;font-size:13px;background:#546e7a;" onclick="etiquetasCodigosNuevosDF()">🏷 Etiquetas ' + (nuevos.length === 1 ? 'del código nuevo' : 'de los ' + nuevos.length + ' códigos nuevos') + '</button>' : '')
+      + '</div>'
+      + (vis.length ? '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;"><tr style="background:var(--fondo);text-align:left;"><th ' + td + '>Código</th><th ' + td + '>Situación</th><th ' + td + '>Defontana</th><th ' + td + '>App</th><th ' + td + '>Qué hacer</th></tr>'
+        + vis.slice(0, 400).map(f => '<tr><td ' + td + '><span style="font-family:monospace;">' + escH(f.cod) + '</span></td><td ' + td + '>' + f.tipo + '</td>'
+          + '<td ' + td + '>' + escH(f.descDF) + (f.sDF !== '' ? '<br><b>' + f.sDF + '</b> ' + escH(f.uDF) : '') + '</td>'
+          + '<td ' + td + '>' + escH(f.descApp) + (f.sApp !== '' ? '<br><b>' + f.sApp + '</b> ' + escH(f.uApp) : '') + '</td>'
+          + '<td ' + td + '>' + escH(f.que) + '</td></tr>').join('')
+        + '</table></div>' + (vis.length > 400 ? '<div style="font-size:12px;margin-top:6px;">Se muestran 400 de ' + vis.length + '. El Excel trae todas.</div>' : '')
+        : '<div class="info-box verde">✅ Sin diferencias en esta vista</div>');
+  }
+
+  function descargarComparacionDF() {
+    const c = calcularComparacionDF();
+    const datos = [['Código', 'Situación', 'Descripción Defontana', 'Descripción app', 'Unidad Defontana', 'Unidad app', 'Stock Defontana', 'Stock app', 'Qué hacer']]
+      .concat(c.filas.sort((a, b) => TIPOS_DF.indexOf(a.tipo) - TIPOS_DF.indexOf(b.tipo) || a.cod.localeCompare(b.cod)).map(f => [f.cod, f.tipo, f.descDF, f.descApp, f.uDF, f.uApp, f.sDF, f.sApp, f.que]));
+    const ws = XLSX.utils.aoa_to_sheet(datos);
+    ws['!cols'] = [13, 20, 45, 45, 9, 9, 10, 10, 55].map(w => ({ wch: w }));
+    const res = XLSX.utils.aoa_to_sheet([['Comparación Defontana ↔ app Inventario (solo lectura)'], ['Archivo de Defontana', _dfDatos.archivo], ['Bodega', c.bod || 'Todas'], ['Fecha', new Date().toLocaleString('es-CL')], ['Hecha por', (usuarioInfo && usuarioInfo.email) || ''], [], ['Códigos en Defontana', c.totalDF], ['Códigos en la app', inventario.length], ['Iguales', c.iguales]].concat(TIPOS_DF.map(t => [t, c.filas.filter(f => f.tipo === t).length])));
+    res['!cols'] = [{ wch: 26 }, { wch: 50 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, res, 'RESUMEN');
+    XLSX.utils.book_append_sheet(wb, ws, 'COMPARACION');
+    XLSX.writeFile(wb, 'COMPARACION_DEFONTANA_APP_' + new Date().toISOString().slice(0, 10) + '.xlsx');
+  }
+
+  function etiquetasCodigosNuevosDF() {
+    const c = calcularComparacionDF();
+    document.getElementById('etq-codigos').value = c.filas.filter(f => f.tipo === 'Solo en Defontana' && f.sDF).map(f => f.cod).join('\n');
+    document.querySelector('input[name="etq-origen"][value="codigos"]').checked = true;
+    cambiarOrigenEtiquetas();
+    const btn = Array.from(document.querySelectorAll('#paso4 .inner-tab')).find(b => b.textContent.includes('Etiquetas'));
+    if (btn) cambiarTab(btn, 'tab-reporte-etq');
+    toast('Códigos nuevos copiados a «Etiquetas QR»', 'success');
+  }
+
   // ═══════════════════════════════════════
   //  BÚSQUEDA EN FORMULARIOS
   // ═══════════════════════════════════════
@@ -1968,6 +2206,7 @@
   //  REPORTES
   // ═══════════════════════════════════════
   function cargarReportes() {
+    llenarRepisasEtiquetas();
     const pendientes = inventario.filter(a => a.estado === 'PENDIENTE');
     const validados = inventario.filter(a => a.estado === 'OK');
     const conDiff = inventario.filter(a => a.estado === 'DIFERENCIA');
