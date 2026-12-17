@@ -625,6 +625,7 @@
   //  NAVEGACIÓN
   // ═══════════════════════════════════════
   function irAPaso(n) {
+    if (contadorTemporal && n !== 5) { toast('Tu acceso provisorio es solo para el conteo', 'error'); return; }
     if (pasoActual === 6 && n !== 6) detenerEscanerUbicar();
     if (pasoActual === 5 && n !== 5 && repisaActual) volverARepisas();   // libera la repisa reservada
     document.getElementById('paso'+pasoActual).classList.remove('visible');
@@ -699,8 +700,11 @@
         if (String(row[0]).trim() === 'AdminUsers') adminUsers = String(row[1]).split(',').map(e => e.trim().toLowerCase());
         if (String(row[0]).trim() === 'CuentasCompartidas') cuentasCompartidas = String(row[1]).split(',').map(e => e.trim().toLowerCase()).filter(Boolean);
         if (String(row[0]).trim() === 'PersonasConteo') personasConteo = String(row[1]).split(',').map(e => e.trim()).filter(Boolean);
+        if (String(row[0]).trim() === 'ContadoresTemporales') contadoresTemporales = String(row[1]).split(',').map(e => e.trim()).filter(Boolean).map(e => {
+          const m = e.match(/^(\S+@\S+)\s+hasta\s+(\d{4}-\d{2}-\d{2})$/i); return m ? { email: m[1].toLowerCase(), hasta: m[2] } : null; }).filter(Boolean);
       }
       esAdmin = adminUsers.includes((usuarioInfo.email || '').toLowerCase());
+      if (aplicarContadorTemporal()) return;
       pedirQuien(false);
       if (esAdmin) {
         const badge = document.createElement('span');
@@ -709,6 +713,33 @@
         document.getElementById('auth-name').appendChild(badge);
       }
     } catch(e) { esAdmin = false; pedirQuien(false); }
+  }
+
+  // ── Contadores temporales (Carlos, 17-12-2026) ──
+  // Personas externas que apoyan la toma con su propia cuenta @senercom.cl temporal.
+  // CONFIG «ContadoresTemporales» = «correo hasta AAAA-MM-DD, correo hasta AAAA-MM-DD».
+  // Solo ven «Cierres (conteo)»; vencida la fecha la app no les deja entrar. Cada conteo queda con su nombre de Google.
+  // El acceso real lo corta también el vencimiento del permiso de la planilla (Drive) y la baja de la cuenta.
+  let contadoresTemporales = [], contadorTemporal = null;
+  function aplicarContadorTemporal() {
+    const email = ((usuarioInfo && usuarioInfo.email) || '').toLowerCase();
+    const c = contadoresTemporales.find(x => x.email === email);
+    if (!c || esAdmin) return false;
+    const hoy = new Date(); const hoyStr = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0');
+    const fechaCL = c.hasta.split('-').reverse().join('-');
+    if (hoyStr > c.hasta) {
+      contadorTemporal = null; inventario = [];
+      document.getElementById('dashboard').innerHTML = '<div class="info-box naranja" style="margin:16px;">⛔ Tu autorización provisoria para el conteo de inventario terminó el ' + fechaCL + '. Si necesitas seguir, pídela a bodega.</div>';
+      document.getElementById('stepper').style.display = 'none';
+      return true;
+    }
+    contadorTemporal = c;
+    document.querySelectorAll('#stepper .step-btn, #stepper .grupo-menu').forEach(el => { if (el.id !== 'tab5') el.style.display = 'none'; });
+    const h = document.getElementById('header-user');
+    if (h) h.textContent = (usuarioInfo.name || '').split(' ')[0] + ' · conteo hasta ' + fechaCL;
+    irAPaso(5);
+    toast('Acceso provisorio de conteo hasta el ' + fechaCL + '. Cada conteo queda a tu nombre: ' + (usuarioInfo.name || email));
+    return true;
   }
 
   // ── Cuenta compartida: «¿Quién cuenta?» (14-12-2026) ──
