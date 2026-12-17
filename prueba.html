@@ -579,6 +579,8 @@
     SHEET_ID: '1zqENFcYCXxA12YLW0ThWoKjL4byZnnWN7_NGkdAM06Y', // PRUEBAS: copia «Inventario Bodega SENERCOM (PRUEBAS app)», no es el real
     COMPRAS_URL: 'https://script.google.com/macros/s/AKfycby0wKlgzb6Lg93HfSMGD6eiaavq_VEwNLfWvauHTrOLj9RQZTBFnjATJO7vCEXh4Ea62Q/exec', // Control Compras PRUEBAS (obras vigentes)
     FOLDER_FOTOS: '1Wkbedttq-fR8M7jO10Ap2mZc_UNsnMw4',
+    OBRAS_URL: 'https://script.google.com/macros/s/AKfycby0wKlgzb6Lg93HfSMGD6eiaavq_VEwNLfWvauHTrOLj9RQZTBFnjATJO7vCEXh4Ea62Q/exec', // lista de obras vigentes (solo lee el flujo FOR-COM-013)
+    DEVOLUCION_CON_EGR: true, // devolución contra la entrega (EGR) de Control Compras; en real queda en false hasta que Compras pase a real (Carlos, 17-12-2026)
     APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbzG0OSbSf85Iu4axEvsYqKW-NUI6_JsEBXMmxzsL7xK64-pVbE46mk2mI55wE76ZAI7/exec', // PRUEBAS @4: exige sesión @senercom.cl (08-12-2026). La real sigue en @3
     SCOPES: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file openid email' // email: Control Compras verifica la cuenta (08-12-2026)
   };
@@ -1453,7 +1455,7 @@
     const cod = document.getElementById('dev-articulo-cod').value;
     const cantidad = parseFloat(document.getElementById('dev-cantidad').value);
     const fecha = document.getElementById('dev-fecha').value;
-    const conEGR = !document.getElementById('dev-sin-egr').checked;
+    const conEGR = CONFIG.DEVOLUCION_CON_EGR && !document.getElementById('dev-sin-egr').checked;
     if (conEGR && !devSel) { toast('Elige la línea de entrega (EGR) que se devuelve', 'error'); return; }
     if (conEGR && cantidad > devSel.pendiente) { toast('Esa entrega tiene ' + devSel.pendiente + ' ' + (devSel.unidad || '') + ' por devolver', 'error'); return; }
     if (!cod) { toast('Seleccione un artículo', 'error'); return; }
@@ -1538,12 +1540,16 @@
     });
   }
   function cambiarModoDevolucion() {
+    if (!CONFIG.DEVOLUCION_CON_EGR) {   // sin Compras real: solo «material entregado antes del sistema»
+      const chk = document.getElementById('dev-sin-egr'); chk.checked = true; chk.parentElement.style.display = 'none';
+    }
     const sin = document.getElementById('dev-sin-egr').checked;
     document.getElementById('dev-art-box').style.display = sin ? 'block' : 'none';
     document.getElementById('dev-egr-box').style.display = sin ? 'none' : 'block';
     if (sin) { devSel = null; document.getElementById('dev-egr-sel').style.display = 'none'; }
   }
   async function cargarEntregasObra(obra) {
+    if (!CONFIG.DEVOLUCION_CON_EGR) return;
     const el = document.getElementById('dev-egr-lista');
     el.innerHTML = '<div style="color:#888;font-size:13px;"><span class="spinner"></span> Buscando entregas a ' + escH(obra) + '…</div>';
     devSel = null; document.getElementById('dev-egr-sel').style.display = 'none';
@@ -1616,7 +1622,7 @@
       selO.innerHTML = '<option value="">— Elige la obra habilitada —</option>' + obrasVigentes.map(o => '<option value="' + o.codigo + '">' + o.codigo + ' · ' + String(o.nombre).replace(/[<>"]/g, '') + '</option>').join(''); selO.value = prevO;
     };
     const sc = document.createElement('script'); sc.id = cb;
-    sc.src = CONFIG.COMPRAS_URL + '?action=obrasVigentes&callback=' + cb;
+    sc.src = (CONFIG.OBRAS_URL || CONFIG.COMPRAS_URL) + '?action=obrasVigentes&callback=' + cb;
     sc.onerror = () => toast('No se pudo cargar la lista de obras', 'error');
     document.body.appendChild(sc);
   }
@@ -2009,7 +2015,7 @@
     _toastTimer = setTimeout(() => { el.className = ''; }, 3500);
   }
  
-  if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(()=>{}); }
+  try { cambiarModoDevolucion(); } catch (e) {}
  
   // ═══════════════════════════════════════
   //  IA — LLAMAR AL BACKEND APPS SCRIPT
