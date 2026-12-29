@@ -836,10 +836,13 @@
   // ═══════════════════════════════════════
   //  CARGAR INVENTARIO
   // ═══════════════════════════════════════
+  // La planilla entrega los decimales con coma (1,5): sin esto se leían cortados (1).
+  const numHoja = v => { const s = String(v === undefined || v === null ? '' : v).trim(); return parseFloat(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s) || 0; };
+
   async function cargarInventario() {
     if (!accessToken) return;
     try {
-      const url = 'https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.SHEET_ID + '/values/INVENTARIO!A2:U2000';
+      const url = 'https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.SHEET_ID + '/values/INVENTARIO!A2:U';
       const res = await fetch(url, { headers: { Authorization: 'Bearer ' + accessToken } });
       if (!res.ok) throw new Error('Error ' + res.status);
       const data = await res.json();
@@ -852,8 +855,8 @@
         ubicacion:    r[4]  || '',
         repisa:       r[5]  || '',
         nivelRepisa:  r[6]  || '',
-        stockAnterior: parseFloat(r[7]) || 0,
-        stockNuevo:   parseFloat(r[8])  || 0,
+        stockAnterior: numHoja(r[7]),
+        stockNuevo:   numHoja(r[8]),
         tieneStockNuevo: r[8] !== undefined && String(r[8]).trim() !== '',
         unidad:       r[9]  || 'UN',
         fotos:        r[12] || '',
@@ -896,13 +899,17 @@
   // ═══════════════════════════════════════
   //  RENDERIZAR INVENTARIO
   // ═══════════════════════════════════════
+  // Stock vigente: lo contado si existe (también cuando es 0); si no, el stock anterior.
+  const stockVigente = a => a.tieneStockNuevo ? a.stockNuevo : a.stockAnterior;
+  const MAX_LISTA = 200;   // con miles de códigos, dibujarlos todos traba la tablet
+
   function renderizarListaInventario(lista) {
     const cont = document.getElementById('lista-inventario');
     const ctr = document.getElementById('contador-resultados');
-    if (ctr) ctr.textContent = lista.length + ' artículo(s)';
+    if (ctr) ctr.textContent = lista.length + ' artículo(s)' + (lista.length > MAX_LISTA ? ' · se muestran los primeros ' + MAX_LISTA + '; use el buscador' : '');
     if (lista.length === 0) { cont.innerHTML = '<div class="empty-state"><div class="empty-icon">🔍</div><p>Sin resultados</p></div>'; return; }
-    cont.innerHTML = lista.map(a => {
-      const stock = a.stockNuevo || a.stockAnterior;
+    cont.innerHTML = lista.slice(0, MAX_LISTA).map(a => {
+      const stock = stockVigente(a);
       const stockClass = stock === 0 ? 'stock-bajo' : 'stock-ok';
       const estadoBadge = a.estado === 'OK' ? '<span class="badge badge-verde">✓</span>'
         : a.estado === 'DIFERENCIA' ? '<span class="badge badge-naranja">⚠</span>'
@@ -931,7 +938,7 @@
     const a = inventario.find(x => x.cod === cod);
     if (!a) return;
     document.getElementById('modal-art-titulo').textContent = a.nombre;
-    const stock = a.stockNuevo || a.stockAnterior;
+    const stock = stockVigente(a);
     const estadoBadge = a.estado === 'OK'
       ? '<span class="badge badge-verde">✓ Contado</span>'
       : a.estado === 'DIFERENCIA'
@@ -1198,7 +1205,7 @@
         const fotoRes = await subirFoto(contarFotoBlob, fotoNombre);
         if (fotoRes && fotoRes.id) await updateCell('INVENTARIO!M' + a.rowNum, 'https://drive.google.com/file/d/' + fotoRes.id);
       }
-      a.stockNuevo = total; a.estado = estado; a.diferencia = difPct; a.contabilizado = usuario; a.fechaInv = fechaStr;
+      a.stockNuevo = total; a.tieneStockNuevo = true; a.estado = estado; a.diferencia = difPct; a.contabilizado = usuario; a.fechaInv = fechaStr;
       if (!a.repisa) { a.repisa = repisa; a.nivelRepisa = nivel; }
       renovarReserva();
       cerrarModal('modal-contar');
@@ -1565,7 +1572,7 @@
     cont.innerHTML = filtrado.map(a =>
       '<div onclick="selArticulo(\'' + a.cod.replace(/'/g,"\'") + '\',\'' + contenedorId + '\')" style="padding:10px 12px;border-bottom:1px solid var(--fondo);cursor:pointer;font-size:13px;">'
       + '<strong>' + a.nombre + '</strong><br>'
-      + '<span style="font-family:monospace;font-size:11px;color:var(--texto-sec);">' + a.cod + '</span> — Stock: ' + (a.stockNuevo || a.stockAnterior) + ' ' + a.unidad
+      + '<span style="font-family:monospace;font-size:11px;color:var(--texto-sec);">' + a.cod + '</span> — Stock: ' + stockVigente(a) + ' ' + a.unidad
       + '</div>'
     ).join('');
   }
@@ -1585,7 +1592,7 @@
     document.getElementById('rec-articulo-info').style.display = 'block';
     document.getElementById('rec-info-nombre').textContent = a.nombre;
     document.getElementById('rec-info-cod').textContent = a.cod;
-    document.getElementById('rec-info-stock').textContent = a.stockNuevo || a.stockAnterior;
+    document.getElementById('rec-info-stock').textContent = stockVigente(a);
     document.getElementById('rec-info-unidad').textContent = a.unidad;
     document.getElementById('rec-cantidad').focus();
   }
@@ -1597,7 +1604,7 @@
     document.getElementById('dev-articulo-info').style.display = 'block';
     document.getElementById('dev-info-nombre').textContent = a.nombre;
     document.getElementById('dev-info-cod').textContent = a.cod;
-    document.getElementById('dev-info-stock').textContent = a.stockNuevo || a.stockAnterior;
+    document.getElementById('dev-info-stock').textContent = stockVigente(a);
     document.getElementById('dev-info-unidad').textContent = a.unidad;
     document.getElementById('dev-cantidad').focus();
   }
@@ -1644,9 +1651,9 @@
       await appendRow('RECEPCIONES', [fecha, cod, articulo ? articulo.nombre : '', cantidad, articulo ? articulo.unidad : 'UN', guia, proveedor, precioUnit || '', usuario, obs, new Date().toLocaleString('es-CL')]);
       await appendRow('HISTORIAL', [fecha, articulo ? articulo.nombre : cod, 'RECEPCION', cantidad, cod, usuario, obs]);
       if (articulo) {
-        const nuevoStock = (articulo.stockNuevo || articulo.stockAnterior) + cantidad;
+        const nuevoStock = stockVigente(articulo) + cantidad;
         await updateCell('INVENTARIO!I' + articulo.rowNum, nuevoStock);
-        articulo.stockNuevo = nuevoStock;
+        articulo.stockNuevo = nuevoStock; articulo.tieneStockNuevo = true;
       }
       if (recFotoBlob) await subirFoto(recFotoBlob, 'REC_' + cod + '_' + fecha.replace(/-/g,'') + '.jpg');
       mostrarResultadoRecepcion(articulo, cantidad);
@@ -1716,9 +1723,9 @@
       await appendRow('DEVOLUCIONES', [fecha, cod, articulo ? articulo.nombre : '', cantidad, articulo ? articulo.unidad : 'UN', obra, responsable, estado, usuario, obs, new Date().toLocaleString('es-CL')]);
       await appendRow('HISTORIAL', [fecha, articulo ? articulo.nombre : cod, 'DEVOLUCION', cantidad, cod, usuario, obs]);
       if (articulo) {
-        const nuevoStock = (articulo.stockNuevo || articulo.stockAnterior) + cantidad;
+        const nuevoStock = stockVigente(articulo) + cantidad;
         await updateCell('INVENTARIO!I' + articulo.rowNum, nuevoStock);
-        articulo.stockNuevo = nuevoStock;
+        articulo.stockNuevo = nuevoStock; articulo.tieneStockNuevo = true;
       }
       if (devFotoBlob) await subirFoto(devFotoBlob, 'DEV_' + cod + '_' + fecha.replace(/-/g,'') + '.jpg');
       document.getElementById('devolucion-form').style.display = 'none';
@@ -2083,7 +2090,7 @@
       const a = inventario.find(x => String(x.cod).toUpperCase() === cod); if (!a) return;
       const total = totalContado(cod), dif = total - a.stockAnterior;
       upd.push({ range: 'INVENTARIO!I' + a.rowNum, values: [[total]] }, { range: 'INVENTARIO!R' + a.rowNum, values: [[dif === 0 ? 'OK' : 'DIFERENCIA']] });
-      a.stockNuevo = total; a.estado = dif === 0 ? 'OK' : 'DIFERENCIA';
+      a.stockNuevo = total; a.tieneStockNuevo = true; a.estado = dif === 0 ? 'OK' : 'DIFERENCIA';
     });
     for (let i = 0; i < upd.length; i += 400) await batchUpdate(upd.slice(i, i + 400));
     toast('✅ Totales recalculados: ' + (upd.length / 2) + ' artículos', 'success');
@@ -2448,7 +2455,7 @@
         + '<div style="background:var(--fondo);border-radius:10px;padding:12px;margin-bottom:12px;">'
         + '<div style="font-family:monospace;font-size:11px;color:var(--texto-sec);">' + art.cod + '</div>'
         + '<div style="font-size:15px;font-weight:700;color:var(--azul);margin:4px 0;">' + art.nombre + '</div>'
-        + '<div style="font-size:12px;color:var(--texto-sec);">Stock actual: ' + (art.stockNuevo || art.stockAnterior) + ' ' + art.unidad + '</div>'
+        + '<div style="font-size:12px;color:var(--texto-sec);">Stock actual: ' + stockVigente(art) + ' ' + art.unidad + '</div>'
         + '</div>'
         : '<div class="info-box naranja" style="margin-bottom:12px;">⚠️ No se encontró coincidencia — usa búsqueda manual</div>')
       + '<div style="display:flex;gap:8px;">'
