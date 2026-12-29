@@ -1,0 +1,110 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#003B49">
+<title>Conteo de bodega – SENERCOM</title><link rel="stylesheet" href="toma.css?v=1"><script src="https://accounts.google.com/gsi/client" async defer></script><script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js" defer></script></head><body>
+<header><img src="logo.png" alt="SENERCOM"><div><b>Conteo de bodega</b><small id="amb">Inventario real</small></div></header><main>
+<div id="aviso" class="aviso" role="status" hidden></div>
+<section id="ingreso" class="card" hidden><h2>Ingresar</h2><p style="margin-bottom:14px">Entra con el correo que Carlos Braun habilitó para este inventario.</p><div id="gbtn"></div><div style="border-top:1px solid var(--borde);margin-top:18px;padding-top:6px"><p style="font-size:14px;margin-top:8px">¿Tu correo no es de Google, o el botón no funciona? Entra con un código.</p><label for="c-mail">Tu correo</label><input id="c-mail" type="email" autocomplete="email"><button class="sec" onclick="pedirCodigo()">Enviarme un código</button><div id="d-cod" hidden><label for="c-cod">Código de 6 dígitos</label><input id="c-cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button onclick="entrarCodigo()">Entrar</button></div></div></section>
+<section id="lista" hidden><div class="card"><h2>Elige la repisa que vas a contar</h2><p id="quien" style="font-size:14px;margin-bottom:12px"></p><div id="repisas" class="grid"></div>
+<div id="otra"><label for="rep-otra">Repisa que no aparece en la lista</label><div class="fila"><input id="rep-otra" maxlength="20" placeholder="Ej.: R12"><button class="chico" onclick="abrir($('rep-otra').value)">Abrir</button></div></div>
+<button class="sec" onclick="inicio()">Actualizar</button><button class="sec" onclick="salir()">Salir</button></div></section>
+<section id="contar" hidden><div class="card"><h2 id="tit"></h2><p id="sync" class="aviso" role="status"></p>
+<label for="nivel">Nivel (1 = abajo)</label><input id="nivel" maxlength="10" inputmode="numeric" value="1">
+<label for="buscar">Código o nombre del artículo</label><input id="buscar" autocomplete="off" placeholder="Ej.: MAT001234 o conduit 25mm"><div id="ops"></div>
+<button class="sec" id="btn-qr" onclick="qr()">Escanear QR</button><div id="lector"></div>
+<div id="elegido" hidden><p id="art" class="aviso"></p><div id="d-obs" hidden><label for="obs">Qué es y dónde está (marca, medida)</label><input id="obs" maxlength="160"></div>
+<label for="cant" id="l-cant">Cantidad contada</label><input id="cant" inputmode="decimal" autocomplete="off"><button class="ver" onclick="guardar()">Guardar y seguir</button><button class="sec" onclick="limpiar()">Cancelar</button></div>
+<button class="sec" id="btn-sin" onclick="sinCodigo()">No encuentro el código</button></div>
+<div class="card"><h2 id="t-hechos">Contado en esta repisa</h2><div id="hechos"></div><button class="nar" id="btn-fin" onclick="terminar()">Terminé esta repisa</button><button class="sec" onclick="soltar()">Dejarla para otra persona</button></div></section>
+</main><script src="toma.js?v=1"></script><script>
+let catalogo = [], act = leer('act', null), elegido = null, enviando = false, cam = null;
+const ver = id => document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== id);
+const SIN = ['SIN-CODIGO', 'Artículo sin código', 'UN'];
+async function inicio() {
+  if (!sesion) return mostrarIngreso();
+  if (act && act.email !== sesion.nombre) act = null;
+  if (act) { cargarCatalogo(); return pintar(); }
+  ver('lista'); $('repisas').textContent = 'Cargando…'; cargarCatalogo();
+  try { const d = await api('tomaInicio'); listaRepisas(d); avisar(''); } catch (e) { avisar(limpio(e), 'mal'); $('repisas').textContent = ''; }
+}
+function listaRepisas(d) {
+  if (d.nombre) $('quien').innerHTML = 'Contando como <b>' + esc(d.nombre) + '</b>' + (d.hasta ? ' · habilitación hasta el ' + fechaCL(d.hasta) : '');
+  const t = { LIBRE: 'Libre', CONTANDO: 'La cuenta ', TERMINADA: 'Terminada por ' };
+  $('repisas').innerHTML = d.repisas.map(r => '<button class="rep ' + r.estado + '" data-r="' + esc(r.repisa) + '">' + esc(r.repisa) + '<small>' + t[r.estado] + esc(r.estado === 'LIBRE' ? '' : r.usuario) + '</small></button>').join('') || 'Todavía no hay repisas en la lista.';
+  $('repisas').querySelectorAll('button').forEach(b => b.onclick = () => abrir(b.dataset.r));
+}
+async function cargarCatalogo() {
+  const g = leer('catalogo', null); if (g) catalogo = g.a;
+  if (g && Date.now() - g.t < 4 * 3600000) return;
+  try { catalogo = (await api('tomaCatalogo')).articulos; poner('catalogo', { t: Date.now(), a: catalogo }); if (!$('contar').hidden) buscar(); } catch (e) { if (!catalogo.length) avisar('No se pudo cargar la lista de artículos: ' + limpio(e), 'mal'); }
+}
+async function abrir(rep, recontar) {
+  if (!String(rep).trim()) return; avisar('Abriendo ' + rep + '…');
+  try {
+    const d = await api('tomaAbrir', { repisa: rep, recontar: !!recontar, equipo: /iPad|Tablet/i.test(navigator.userAgent) ? 'Tablet' : /Mobi/i.test(navigator.userAgent) ? 'Celular' : 'Computador' });
+    if (d.ocupada) { avisar('Esa repisa la está contando ' + d.ocupada + '. Elige otra.', 'ojo'); return listaRepisas(d); }
+    if (d.pendiente) return avisar('Tienes abierta la repisa ' + d.pendiente + '. Ábrela y termínala antes de tomar otra.', 'ojo');
+    if (d.terminada) { avisar('La repisa ya la terminó ' + d.terminada + '.', 'ojo'); if (confirm('Esa repisa ya la contó ' + d.terminada + '. ¿Volver a contarla?')) return abrir(rep, true); return; }
+    act = { repisa: String(rep).trim().toUpperCase(), reserva: d.reserva, email: sesion.nombre, items: d.conteos.map(c => ({ ...c, ok: 1 })) }; poner('act', act); avisar(''); pintar();
+  } catch (e) { avisar(limpio(e), 'mal'); }
+}
+const pend = () => act ? act.items.filter(i => !i.ok).length : 0;
+const vigentes = () => { const m = {}; act.items.forEach(i => m[i.cod === 'SIN-CODIGO' ? i.id : i.cod + '|' + i.nivel] = i); return Object.values(m); };
+function pintar() {
+  ver('contar'); $('tit').textContent = 'Repisa ' + act.repisa; const v = vigentes().reverse();
+  $('t-hechos').textContent = 'Contado en esta repisa (' + v.length + ')';
+  $('hechos').innerHTML = v.map(i => '<div class="item"><div><code>' + esc(i.cod) + ' · nivel ' + esc(i.nivel) + '</code><br>' + esc(i.obs || i.desc) + '</div><strong>' + esc(String(i.cant).replace('.', ',')) + '</strong>' + (i.cod === 'SIN-CODIGO' ? '' : '<button class="chico sec" data-c="' + esc(i.cod) + '" data-n="' + esc(i.nivel) + '">Corregir</button>') + '</div>').join('') || 'Aún no hay artículos.';
+  $('hechos').querySelectorAll('button').forEach(b => b.onclick = () => { $('nivel').value = b.dataset.n; elegir(catalogo.find(a => a[0] === b.dataset.c)); });
+  estado();
+}
+function estado() { const n = pend(), s = $('sync'); s.className = 'aviso ' + (n ? 'ojo' : 'ok'); s.textContent = n ? n + ' por enviar' + (navigator.onLine ? '…' : ': sin señal, siguen guardados en este equipo') : 'Todo guardado'; }
+const plano = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+function buscar() {
+  const q = plano($('buscar').value).split(/\s+/).filter(Boolean); if (!q.length) { $('ops').innerHTML = ''; return; }
+  const r = []; for (const a of catalogo) { const t = plano(a[0] + ' ' + a[1]); if (q.every(p => t.includes(p))) { r.push(a); if (r.length === 25) break; } }
+  $('ops').innerHTML = r.map((a, i) => '<button class="op" data-i="' + i + '"><code>' + esc(a[0]) + '</code>' + esc(a[1]) + '</button>').join('') || '<p style="padding:8px">Sin resultados.</p>';
+  $('ops').querySelectorAll('button').forEach(b => b.onclick = () => elegir(r[b.dataset.i]));
+}
+function elegir(a) {
+  if (!a) return; elegido = a; const sin = a === SIN; $('ops').innerHTML = ''; $('elegido').hidden = false; $('btn-sin').hidden = true; $('d-obs').hidden = !sin;
+  $('art').innerHTML = sin ? '<b>Artículo sin código</b>' : '<b>' + esc(a[0]) + '</b><br>' + esc(a[1]); $('l-cant').textContent = 'Cantidad contada' + (sin ? '' : ' (' + a[2] + ')') + '. Si no queda nada, escribe 0';
+  $('cant').value = ''; $(sin ? 'obs' : 'cant').focus();
+}
+const sinCodigo = () => elegir(SIN);
+function limpiar() { elegido = null; $('elegido').hidden = true; $('btn-sin').hidden = false; $('buscar').value = $('obs').value = $('cant').value = ''; $('ops').innerHTML = ''; }
+function guardar() {
+  const t = $('cant').value.trim().replace(',', '.'), nivel = $('nivel').value.trim().toUpperCase(), obs = $('obs').value.trim();
+  if (!nivel) return avisar('Escribe el nivel.', 'mal');
+  if (!/^\d+(\.\d+)?$/.test(t)) return avisar('Escribe la cantidad solo con números. Si no hay, escribe 0.', 'mal');
+  if (elegido === SIN && obs.length < 4) return avisar('Describe el artículo sin código.', 'mal');
+  const ya = elegido !== SIN && vigentes().find(i => i.cod === elegido[0] && i.nivel === nivel);
+  if (ya && !confirm('Ya anotaste ' + ya.cant + ' en este nivel. ¿Reemplazar por ' + t + '?')) return;
+  act.items.push({ id: 'C-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), t: new Date().toISOString(), cod: elegido[0], desc: elegido[1], nivel, cant: Number(t), obs: elegido === SIN ? obs : '' });
+  poner('act', act); avisar(''); limpiar(); pintar(); $('buscar').focus(); if (pend() >= 8) enviar();
+}
+async function enviar() {
+  if (enviando || !act || !sesion) return; const lote = act.items.filter(i => !i.ok).slice(0, 50); if (!lote.length) return; enviando = true;
+  try { const d = await api('tomaGuardar', { reserva: act.reserva, conteos: lote }); act.items.forEach(i => { if (d.guardados.includes(i.id)) i.ok = 1; }); poner('act', act); if (!$('contar').hidden) estado(); }
+  catch (e) { if (/^REPISA/.test(e.message)) avisar(limpio(e), 'mal'); if (!$('contar').hidden) estado(); }
+  finally { enviando = false; }
+}
+setInterval(enviar, 15000); addEventListener('online', enviar); addEventListener('offline', () => act && estado());
+document.addEventListener('visibilitychange', () => { if (document.hidden) enviar(); });
+async function vaciar() { for (let i = 0; i < 8 && pend(); i++) { await enviar(); if (pend()) await espera(1500); } return !pend(); }
+async function cerrarRepisa(accion, ok) {
+  $('btn-fin').disabled = true; avisar('Enviando lo que falta…');
+  try { if (!await vaciar()) return avisar('Quedan conteos por enviar. Busca señal y vuelve a intentar; no se pierden.', 'ojo'); const d = await api(accion, { reserva: act.reserva }); act = null; localStorage.removeItem(K('act')); limpiar(); await inicio(); avisar(ok(d), 'ok'); }
+  catch (e) { avisar(limpio(e), 'mal'); } finally { $('btn-fin').disabled = false; }
+}
+function terminar() { if (confirm(vigentes().length ? '¿Contaste todos los niveles de la repisa ' + act.repisa + '?' : 'No anotaste ningún artículo. ¿La repisa está vacía?')) cerrarRepisa('tomaTerminar', d => 'Repisa ' + d.terminada + ' terminada: ' + d.n + ' artículos.'); }
+function soltar() { if (confirm('Lo contado queda guardado y otra persona podrá seguir. ¿Dejarla?')) cerrarRepisa('tomaLiberar', d => 'Repisa ' + d.liberada + ' disponible para otra persona.'); }
+function salir() { if (act) return avisar('Termina o deja la repisa antes de salir.', 'ojo'); sesion = null; localStorage.removeItem(K('sesion')); if (window.google) google.accounts.id.disableAutoSelect(); mostrarIngreso(); }
+async function qr() {
+  if (cam) { try { await cam.stop(); } catch (e) {} cam = null; $('lector').innerHTML = ''; $('btn-qr').textContent = 'Escanear QR'; return; }
+  if (!window.Html5Qrcode) return avisar('El lector no cargó. Busca el código escribiéndolo.', 'mal'); cam = new Html5Qrcode('lector');
+  try { await cam.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 220, height: 220 } }, async t => { const m = String(t).toUpperCase().match(/(MAT|HER|[A-Z]{2,5})\d{3,8}/); if (!m || !cam) return; await qr(); const a = catalogo.find(x => x[0] === m[0]); if (a) elegir(a); else avisar('El código ' + m[0] + ' no está en la lista.', 'mal'); }, () => {}); $('btn-qr').textContent = 'Cerrar cámara'; }
+  catch (e) { cam = null; avisar('No se pudo abrir la cámara. Escribe el código.', 'mal'); }
+}
+async function pedirCodigo() { const m = $('c-mail').value.trim(); if (!m) return avisar('Escribe tu correo.', 'mal'); avisar('Enviando…'); try { await api('tomaPedirCodigo', { email: m }); $('d-cod').hidden = false; $('c-cod').focus(); avisar('Si tu correo está habilitado, el código llega en un minuto. Revisa también el correo no deseado.', 'ok'); } catch (e) { avisar(limpio(e), 'mal'); } }
+async function entrarCodigo() { avisar('Entrando…'); try { sesion = await api('tomaEntrarCodigo', { email: $('c-mail').value, codigo: $('c-cod').value }, 1); poner('sesion', sesion); $('c-cod').value = ''; avisar(''); inicio(); } catch (e) { avisar(limpio(e), 'mal'); } }
+let tb; $('buscar').oninput = () => { clearTimeout(tb); tb = setTimeout(buscar, 150); }; $('cant').onkeydown = e => { if (e.key === 'Enter') guardar(); };
+prepararGoogle(inicio); inicio();
+</script></body></html>

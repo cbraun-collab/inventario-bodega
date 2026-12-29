@@ -1,0 +1,41 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#003B49">
+<title>Contadores habilitados – SENERCOM</title><link rel="stylesheet" href="toma.css?v=1"><script src="https://accounts.google.com/gsi/client" async defer></script></head><body>
+<header><img src="logo.png" alt="SENERCOM"><div><b>Contadores del inventario</b><small id="amb">Inventario real</small></div></header><main>
+<div id="aviso" class="aviso" role="status" hidden></div>
+<section id="ingreso" class="card" hidden><h2>Ingresar</h2><p style="margin-bottom:14px">Página exclusiva de Carlos Braun.</p><div id="gbtn"></div></section>
+<section id="panel" hidden>
+<div class="card"><h2>Habilitar a una persona</h2><form id="f"><label for="nombre">Nombre y apellido (queda en el registro)</label><input id="nombre" required maxlength="60"><label for="email">Correo con el que entra a Google</label><input id="email" type="email" required maxlength="100"><label for="hasta">Puede contar hasta</label><input id="hasta" type="date" required><button>Habilitar</button></form></div>
+<div class="card"><h2>Personas habilitadas</h2><div id="personas"></div><button class="sec" onclick="copiar()">Copiar enlace para quienes cuentan</button></div>
+<div class="card"><h2>Repisas de esta toma</h2><p style="font-size:14px">Una por línea, tal como está rotulada.</p><label for="reps">Lista de repisas</label><textarea id="reps" rows="6"></textarea><button onclick="guardarRepisas()">Guardar lista</button></div>
+<div class="card"><h2>Avance y quién contó cada repisa</h2><p id="avance"></p><div class="scroll"><table><thead><tr><th>Repisa</th><th>Persona</th><th>Desde</th><th>Hasta</th><th>Estado</th><th>Artículos</th></tr></thead><tbody id="registro"></tbody></table></div><button class="sec" onclick="cargar()">Actualizar</button></div>
+<div class="card"><h2>Diferencias y cierre</h2><button class="sec" onclick="resumen()">Ver diferencias</button><div id="res"></div></div></section>
+</main><script src="toma.js?v=1"></script><script>
+let D = null;
+const ver = id => document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== id);
+async function cargar() { if (!sesion) return mostrarIngreso(); avisar('Cargando…'); try { pintar(await api('tomaAdminDatos')); avisar(''); } catch (e) { if (/^ACCESO/.test(e.message)) mostrarIngreso(limpio(e)); else avisar(limpio(e), 'mal'); } }
+function pintar(d) {
+  D = d; ver('panel');
+  $('personas').innerHTML = d.contadores.map((c, i) => '<div class="item"><div><b>' + esc(c.nombre) + '</b><br>' + esc(c.email) + '<br><small>' + (c.vigente ? 'Hasta el ' : 'Terminó el ') + fechaCL(c.hasta) + '</small></div><button class="chico sec" data-q="' + i + '">Quitar</button></div>').join('') || 'Nadie todavía.';
+  $('personas').querySelectorAll('button').forEach(b => b.onclick = () => { const c = d.contadores[b.dataset.q]; if (confirm('¿Quitar el acceso a ' + c.nombre + '? Lo que contó se mantiene.')) hacer('tomaAdminQuitar', { email: c.email }, 'Acceso quitado a ' + c.nombre + '.'); });
+  $('reps').value = d.definidas.join('\n'); const n = e => d.repisas.filter(r => r.estado === e).length;
+  $('avance').textContent = n('TERMINADA') + ' terminadas, ' + n('CONTANDO') + ' en conteo y ' + n('LIBRE') + ' libres, de ' + d.repisas.length + '.';
+  $('registro').innerHTML = d.registro.slice().reverse().map(r => '<tr><td>' + [r.repisa, r.usuario, hora(r.desde), hora(r.hasta), { CONTANDO: 'Contando', TERMINADA: 'Terminada', LIBERADA: 'Dejada', 'SIN TERMINAR': 'Sin terminar' }[r.estado], r.estado === 'TERMINADA' ? r.n : ''].map(esc).join('</td><td>') + '</td></tr>').join('');
+}
+async function hacer(a, x, ok) { avisar('Guardando…'); try { pintar(await api(a, x)); avisar(ok, 'ok'); return true; } catch (e) { avisar(limpio(e), 'mal'); } }
+$('f').onsubmit = async e => { e.preventDefault(); if (await hacer('tomaAdminContador', { nombre: $('nombre').value, email: $('email').value, hasta: $('hasta').value }, $('nombre').value + ' ya puede contar.')) $('nombre').value = $('email').value = ''; };
+const guardarRepisas = () => hacer('tomaAdminRepisas', { repisas: $('reps').value.split('\n') }, 'Lista de repisas guardada.');
+async function copiar() { const u = new URL('conteo.html' + (AMB === 'REAL' ? '?real=1' : ''), location.href).href; try { await navigator.clipboard.writeText(u); avisar('Enlace copiado: ' + u, 'ok'); } catch (e) { avisar(u); } }
+const tabla = (t, cab, f) => '<h2 style="margin-top:18px">' + t + ' (' + f.length + ')</h2>' + (f.length ? '<div class="scroll"><table><tr><th>' + cab.join('</th><th>') + '</th></tr>' + f.slice(0, 300).map(x => '<tr><td>' + x.map(esc).join('</td><td>') + '</td></tr>').join('') + '</table></div>' + (f.length > 300 ? '<p>Se muestran 300.</p>' : '') : '<p>Ninguno.</p>');
+async function resumen() {
+  avisar('Comparando…'); try { const r = await api('tomaAdminResumen'); avisar('');
+    $('res').innerHTML = '<p style="margin-top:12px">' + r.contados + ' artículos contados, ' + r.iguales + ' iguales al sistema.</p>' + tabla('Diferencias', ['Código', 'Artículo', 'Sistema', 'Contado', 'Diferencia', 'Dónde y quién'], r.diferencias.sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif)).map(x => [x.cod, x.desc, x.sistema, x.contado, x.dif, x.donde]))
+      + tabla('Con stock y sin contar', ['Código', 'Artículo', 'Sistema'], r.sinContar.map(x => [x.cod, x.desc, x.sistema])) + tabla('Sin código', ['Repisa', 'Nivel', 'Cantidad', 'Descripción', 'Persona'], r.sinCodigo.map(x => [x.repisa, x.nivel, x.cant, x.obs, x.usuario]))
+      + '<button class="nar" onclick="cerrarToma()">Cerrar inventario</button>';
+  } catch (e) { avisar(limpio(e), 'mal'); }
+}
+async function cerrarToma() {
+  if (prompt('Lo contado pasa a ser el stock nuevo y parte el control desde ahora. Lo que no se contó no cambia. Se guarda un respaldo.\nEscribe CERRAR para confirmar:') !== 'CERRAR') return; avisar('Cerrando…');
+  try { const r = await api('tomaAdminCerrar', { confirmar: 'CERRAR' }, 1, 180000); avisar('Inventario cerrado: ' + r.cerrados + ' artículos, ' + r.diferencias + ' con diferencia y ' + r.sinContar + ' con stock sin contar.', 'ok'); } catch (e) { avisar(limpio(e) + ' Revisa las diferencias antes de repetir el cierre.', 'mal'); }
+}
+prepararGoogle(cargar); cargar();
+</script></body></html>
