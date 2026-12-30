@@ -640,8 +640,10 @@
   // ═══════════════════════════════════════
   //  INICIALIZACIÓN
   // ═══════════════════════════════════════
+  // Fecha del equipo, no la universal: después de las 21:00 esa ya es la de mañana.
+  function hoyISO() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
   document.addEventListener('DOMContentLoaded', () => {
-    const hoy = new Date().toISOString().split('T')[0];
+    const hoy = hoyISO();
     document.getElementById('rec-fecha').value = hoy;
     document.getElementById('dev-fecha').value = hoy;
     window.addEventListener('offline', () => document.body.classList.add('offline'));
@@ -1690,7 +1692,7 @@
     recFotoBlob = null;
     document.getElementById('btn-guardar-recepcion').disabled = false;
     document.getElementById('btn-guardar-recepcion').innerHTML = '✅ Confirmar recepción';
-    document.getElementById('rec-fecha').value = new Date().toISOString().split('T')[0];
+    document.getElementById('rec-fecha').value = hoyISO();
   }
  
   // ═══════════════════════════════════════
@@ -1754,7 +1756,7 @@
     devFotoBlob = null;
     document.getElementById('btn-guardar-devolucion').disabled = false;
     document.getElementById('btn-guardar-devolucion').innerHTML = '✅ Confirmar devolución';
-    document.getElementById('dev-fecha').value = new Date().toISOString().split('T')[0];
+    document.getElementById('dev-fecha').value = hoyISO();
     devSel = null; devLineas = []; document.getElementById('dev-egr-filtro').value = '';
     document.getElementById('dev-obra').dataset.cargada = '';
     document.getElementById('dev-egr-sel').style.display = 'none';
