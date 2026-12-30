@@ -1171,7 +1171,7 @@
     const usuario = nombreUsuario();
     const tablet = nombreTablet();
     const fecha = new Date();
-    const fechaStr = fecha.toLocaleDateString('es-CL') + ' ' + fecha.toLocaleTimeString('es-CL', {hour:'2-digit',minute:'2-digit'});
+    const fechaStr = hoyISO() + ' ' + fecha.toTimeString().slice(0, 5);   // así la planilla la guarda como fecha; con «a. m.» quedaba como texto (30-12-2026)
     guardandoConteo = true;
     try {
       // la repisa debe seguir siendo de esta tablet (o estar libre si se cuenta fuera de una repisa abierta)
@@ -1727,8 +1727,9 @@
       const usuario = nombreUsuario();
       const stockAntes = articulo ? stockVigente(articulo) : '';
       await appendRow('DEVOLUCIONES', [fecha, obra, responsable, cod, articulo ? articulo.nombre : '', cantidad, articulo ? articulo.unidad : 'UN', estado, '', usuario, '', obs]);
-      await appendRow('HISTORIAL', [fecha, cod, articulo ? articulo.nombre : cod, 'DEVOLUCION', stockAntes, articulo ? stockAntes + cantidad : '', cantidad, usuario, obs]);
-      if (articulo) {
+      const suma = estado === 'Dañado' ? 0 : cantidad;   // dañado queda registrado, pero no suma stock (igual que en Control Compras)
+      await appendRow('HISTORIAL', [fecha, cod, articulo ? articulo.nombre : cod, suma ? 'DEVOLUCION' : 'DEVOLUCION DAÑADA', stockAntes, articulo ? stockAntes + suma : '', suma, usuario, obs]);
+      if (articulo && suma) {
         const nuevoStock = stockVigente(articulo) + cantidad;
         await updateCell('INVENTARIO!I' + articulo.rowNum, nuevoStock);
         articulo.stockNuevo = nuevoStock; articulo.tieneStockNuevo = true;
@@ -1739,7 +1740,7 @@
       document.getElementById('devolucion-resultado').innerHTML =
         '<div class="upload-status success" style="background:#fff3ee;"><div class="upload-icon">✅</div>'
         + '<div class="upload-msg">Devolución registrada</div>'
-        + '<div class="upload-sub">' + (articulo ? articulo.nombre : 'Artículo') + ' · +' + cantidad + ' devuelto(s)</div></div>'
+        + '<div class="upload-sub">' + (articulo ? articulo.nombre : 'Artículo') + ' · ' + (suma ? '+' + cantidad + ' devuelto(s)' : cantidad + ' dañado(s): no suma stock') + '</div></div>'
         + '<button class="btn-primary btn-naranja" onclick="nuevaDevolucion()">+ Nueva devolución</button>'
         + '<button class="btn-secondary" onclick="irAPaso(0)">← Volver al inicio</button>';
       toast('✅ Devolución registrada', 'success');
@@ -1840,7 +1841,7 @@
       const nota = r.idDevolucion + ' contra ' + l.idEntrega + ' (' + l.nReq + ')' + (obs ? ' · ' + obs : '');
       try {
         await appendRow('DEVOLUCIONES', [fecha, obraSel.codigo + ' ' + obraSel.nombre, responsable, l.codigo, l.descripcion, cantidad, l.unidad || 'UN', estado, '', usuario, '', nota]);
-        await appendRow('HISTORIAL', [fecha, l.codigo, l.descripcion, estado === 'Dañado' ? 'DEVOLUCION DAÑADA' : 'DEVOLUCION', '', '', cantidad, usuario, nota]);
+        await appendRow('HISTORIAL', [fecha, l.codigo, l.descripcion, estado === 'Dañado' ? 'DEVOLUCION DAÑADA' : 'DEVOLUCION', '', '', estado === 'Dañado' ? 0 : cantidad, usuario, nota]);
         if (devFotoBlob) await subirFoto(devFotoBlob, r.idDevolucion + '_' + l.codigo + '.jpg');
       } catch (e2) { toast('La devolución quedó en Control Compras (' + r.idDevolucion + '), pero no se pudo anotar en el historial de esta app: ' + e2.message, 'error'); }
       document.getElementById('devolucion-form').style.display = 'none';
