@@ -4,7 +4,7 @@
 <div id="aviso" class="aviso" role="status" hidden></div>
 <section id="ingreso" class="card" hidden><h2>Ingresar</h2><p style="margin-bottom:14px">Aquí se agregan y se sacan las personas que cuentan. Solo para personas autorizadas, con su cuenta de Google de la empresa.</p><div id="gbtn"></div></section>
 <section id="panel" hidden>
-<div class="card"><h2>Habilitar a una persona</h2><form id="f"><label for="nombre">Nombre y apellido (queda en el registro)</label><input id="nombre" required maxlength="60"><label for="email">Correo personal</label><input id="email" type="email" required maxlength="100"><label for="hasta">Puede contar hasta</label><input id="hasta" type="date" required><button>Habilitar</button></form></div>
+<div class="card"><h2>Habilitar a una persona</h2><form id="f"><label for="nombre">Nombre y apellido (queda en el registro)</label><input id="nombre" required maxlength="60"><label for="email">Correo personal</label><input id="email" type="email" required maxlength="100"><label for="hasta">Puede contar hasta</label><input id="hasta" type="date" required><p id="av-hasta" class="aviso ojo" hidden></p><button>Habilitar</button></form><p style="font-size:14px;margin-top:10px">Para cambiar el nombre o la fecha de alguien, habilítalo otra vez con el mismo correo. No hay que quitarlo antes.</p></div>
 <div class="card"><h2>Personas habilitadas</h2><p style="font-size:14px">Es una sola lista: sirve para el ensayo y para el conteo real. El conteo real lo abre solo Carlos.</p><div id="personas"></div><button class="sec" onclick="copiar()">Copiar enlace para quienes cuentan</button></div>
 <div class="card" data-admin><h2>Quién más puede agregar y sacar personas</h2><p id="t-perm" style="font-size:14px"></p><button class="sec" id="b-perm" onclick="permiso()"></button></div>
 <div class="card" data-admin><h2>Repisas de esta toma</h2><p style="font-size:14px">Una por línea, tal como está rotulada.</p><label for="reps">Lista de repisas</label><textarea id="reps" rows="6"></textarea><button onclick="guardarRepisas()">Guardar lista</button></div>
@@ -14,11 +14,16 @@
 <div class="card" data-admin><h2>Diferencias y cierre</h2><button class="sec" onclick="resumen()">Ver diferencias</button><div id="res"></div></div></section>
 </main><script src="toma.js?v=1"></script><script>
 let D = null;
+const INICIO = '2027-01-04', FIN = '2027-01-08';   // inventario programado (Carlos)
+const corta = f => !!f && f < INICIO;
+const revisarFecha = () => { const f = $('hasta').value; $('av-hasta').hidden = !corta(f); if (corta(f)) $('av-hasta').textContent = 'Con esta fecha no podrá contar el inventario, que parte el ' + fechaCL(INICIO) + '.'; };
+if (new Date().toLocaleDateString('sv') <= FIN) $('hasta').value = FIN;
+$('hasta').oninput = $('hasta').onchange = revisarFecha; revisarFecha();
 const ver = id => document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== id);
 async function cargar() { if (!sesion) return mostrarIngreso(); avisar('Cargando…'); try { pintar(await api('tomaAdminDatos')); avisar(''); } catch (e) { if (/^ACCESO/.test(e.message)) mostrarIngreso(limpio(e)); else avisar(limpio(e), 'mal'); } }
 function pintar(d) {
   D = d; ver('panel');
-  $('personas').innerHTML = d.contadores.map((c, i) => '<div class="item"><div><b>' + esc(c.nombre) + '</b><br>' + esc(c.email) + '<br><small>' + (c.vigente ? 'Hasta el ' : 'Terminó el ') + fechaCL(c.hasta) + '</small></div><button class="chico sec" data-q="' + i + '">Quitar</button></div>').join('') || 'Nadie todavía.';
+  $('personas').innerHTML = d.contadores.map((c, i) => '<div class="item"><div><b>' + esc(c.nombre) + '</b><br>' + esc(c.email) + '<br><small>' + (c.vigente ? 'Hasta el ' : 'Terminó el ') + fechaCL(c.hasta) + (corta(c.hasta) ? '. <b>No alcanza al inventario del ' + fechaCL(INICIO) + '.</b>' : '') + '</small></div><button class="chico sec" data-q="' + i + '">Quitar</button></div>').join('') || 'Nadie todavía.';
   $('personas').querySelectorAll('button').forEach(b => b.onclick = () => { const c = d.contadores[b.dataset.q]; if (confirm('¿Quitar el acceso a ' + c.nombre + '? Lo que contó se mantiene.')) hacer('tomaAdminQuitar', { email: c.email }, 'Acceso quitado a ' + c.nombre + '.'); });
   document.querySelectorAll('[data-admin]').forEach(c => c.hidden = !!d.encargado || (c.id === 'c-ensayo' && AMB === 'REAL')); if (d.encargado) return;
   $('t-perm').textContent = d.permiso.nombre + (d.permiso.activo ? ' puede ver esta lista, agregar y sacar personas. No ve repisas, diferencias ni el cierre.' : ' no tiene permiso.'); $('b-perm').textContent = (d.permiso.activo ? 'Quitar el permiso a ' : 'Dar permiso a ') + d.permiso.nombre;
@@ -27,7 +32,7 @@ function pintar(d) {
   $('registro').innerHTML = d.registro.slice().reverse().map(r => '<tr><td>' + [r.repisa, r.papel ? r.papel + ' (en papel; digitó ' + r.usuario + ')' : r.usuario, hora(r.desde), hora(r.hasta), { CONTANDO: 'Contando', TERMINADA: 'Terminada', LIBERADA: 'Dejada', 'SIN TERMINAR': 'Sin terminar' }[r.estado], r.estado === 'TERMINADA' ? r.n : ''].map(esc).join('</td><td>') + '</td></tr>').join('');
 }
 async function hacer(a, x, ok) { avisar('Guardando…'); try { pintar(await api(a, x)); avisar(ok, 'ok'); return true; } catch (e) { avisar(limpio(e), 'mal'); } }
-$('f').onsubmit = async e => { e.preventDefault(); if (await hacer('tomaAdminContador', { nombre: $('nombre').value, email: $('email').value, hasta: $('hasta').value }, $('nombre').value + ' ya puede contar.')) $('nombre').value = $('email').value = ''; };
+$('f').onsubmit = async e => { e.preventDefault(); if (corta($('hasta').value) && !confirm('Con fecha ' + fechaCL($('hasta').value) + ' no podrá contar el inventario, que parte el ' + fechaCL(INICIO) + '. ¿Habilitar igual?')) return; if (await hacer('tomaAdminContador', { nombre: $('nombre').value, email: $('email').value, hasta: $('hasta').value }, $('nombre').value + ' ya puede contar.')) $('nombre').value = $('email').value = ''; };
 function permiso() {
   const p = D.permiso; if (!confirm(p.activo ? '¿Quitar el permiso a ' + p.nombre + '?' : p.nombre + ' podrá ver los correos de las personas habilitadas, agregarlas y sacarlas, con su cuenta de la empresa. ¿Dar el permiso?')) return;
   hacer('tomaAdminEncargado', { activo: !p.activo }, p.activo ? 'Permiso quitado.' : 'Permiso dado a ' + p.nombre + '.');
