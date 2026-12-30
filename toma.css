@@ -20,4 +20,5 @@ button.chico{width:auto;padding:9px 13px;margin:0;font-size:14px}button:disabled
 .op{display:block;width:100%;text-align:left;background:#fff;color:var(--texto);border:1px solid var(--borde);margin-top:6px;font-weight:500;padding:12px}.op code{color:var(--sec);font-size:12px;display:block}
 .aviso{padding:11px 13px;border-radius:9px;margin-bottom:12px;font-size:14px;background:#e6f0f3;color:var(--azul)}.aviso.mal{background:#ffebee;color:#721c24}.aviso.ok{background:#e8f5e9;color:#1b5e20}.aviso.ojo{background:#fff3ee;color:#7a2800}
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--borde);vertical-align:top}.scroll{overflow-x:auto}
+.lnk{display:block;text-align:center;margin-top:18px;padding:12px;color:var(--azul);font-weight:600;font-size:15px}
 #cant{font-size:30px;text-align:center;font-weight:700}

@@ -11,6 +11,7 @@ CAMBIOS = [
     ("COMPRAS_URL: 'https://script.google.com/macros/s/AKfycby0wKlgzb6Lg93HfSMGD6eiaavq_VEwNLfWvauHTrOLj9RQZTBFnjATJO7vCEXh4Ea62Q/exec', // Control Compras PRUEBAS (obras vigentes)",
      "COMPRAS_URL: 'https://script.google.com/macros/s/AKfycbz4OZos9XcBu4kEaqqJRGfA-EBWFPvANPKz1jzSGGcB65ekrw28yYbxCYUuVScvpB9ONQ/exec', // Control Compras REAL (sin uso mientras DEVOLUCION_CON_EGR sea false)"),
     ("DEVOLUCION_CON_EGR: true,", "DEVOLUCION_CON_EGR: false,"),
+    ("window.open('contadores.html'", "window.open('contadores.html?real=1'"),
     ("// PRUEBAS @4: exige sesión @senercom.cl (08-12-2026). La real sigue en @3", "// Despliegue seguro @4 (sesión @senercom.cl, límites diarios de IA)"),
     ("PWA-ADQ-001 REV 0 · 03-12-2026", "PWA-ADQ-001 REV 1 · 17-12-2026"),
 ]

@@ -1,8 +1,8 @@
 <!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#003B49">
-<title>Contadores habilitados – SENERCOM</title><link rel="stylesheet" href="toma.css?v=1"><script src="https://accounts.google.com/gsi/client" async defer></script><script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script></head><body>
+<title>Contadores habilitados – SENERCOM</title><link rel="stylesheet" href="toma.css?v=2"><script src="https://accounts.google.com/gsi/client" async defer></script><script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script></head><body>
 <header><img src="logo.png" alt="SENERCOM"><div><b>Contadores del inventario</b><small id="amb">Inventario real</small></div></header><main>
 <div id="aviso" class="aviso" role="status" hidden></div>
-<section id="ingreso" class="card" hidden><h2>Ingresar</h2><p style="margin-bottom:14px">Página exclusiva de Carlos Braun.</p><div id="gbtn"></div></section>
+<section id="ingreso" class="card" hidden><h2>Ingresar</h2><p style="margin-bottom:14px">Aquí se agregan y se sacan las personas que cuentan. Página exclusiva de Carlos Braun.</p><div id="gbtn"></div></section>
 <section id="panel" hidden>
 <div class="card"><h2>Habilitar a una persona</h2><form id="f"><label for="nombre">Nombre y apellido (queda en el registro)</label><input id="nombre" required maxlength="60"><label for="email">Correo personal</label><input id="email" type="email" required maxlength="100"><label for="hasta">Puede contar hasta</label><input id="hasta" type="date" required><button>Habilitar</button></form></div>
 <div class="card"><h2>Personas habilitadas</h2><div id="personas"></div><button class="sec" onclick="copiar()">Copiar enlace para quienes cuentan</button></div>
@@ -21,7 +21,7 @@ function pintar(d) {
   $('personas').querySelectorAll('button').forEach(b => b.onclick = () => { const c = d.contadores[b.dataset.q]; if (confirm('¿Quitar el acceso a ' + c.nombre + '? Lo que contó se mantiene.')) hacer('tomaAdminQuitar', { email: c.email }, 'Acceso quitado a ' + c.nombre + '.'); });
   $('reps').value = d.definidas.join('\n'); const n = e => d.repisas.filter(r => r.estado === e).length;
   $('avance').textContent = n('TERMINADA') + ' terminadas, ' + n('CONTANDO') + ' en conteo y ' + n('LIBRE') + ' libres, de ' + d.repisas.length + '.';
-  $('registro').innerHTML = d.registro.slice().reverse().map(r => '<tr><td>' + [r.repisa, r.usuario, hora(r.desde), hora(r.hasta), { CONTANDO: 'Contando', TERMINADA: 'Terminada', LIBERADA: 'Dejada', 'SIN TERMINAR': 'Sin terminar' }[r.estado], r.estado === 'TERMINADA' ? r.n : ''].map(esc).join('</td><td>') + '</td></tr>').join('');
+  $('registro').innerHTML = d.registro.slice().reverse().map(r => '<tr><td>' + [r.repisa, r.papel ? r.papel + ' (en papel; digitó ' + r.usuario + ')' : r.usuario, hora(r.desde), hora(r.hasta), { CONTANDO: 'Contando', TERMINADA: 'Terminada', LIBERADA: 'Dejada', 'SIN TERMINAR': 'Sin terminar' }[r.estado], r.estado === 'TERMINADA' ? r.n : ''].map(esc).join('</td><td>') + '</td></tr>').join('');
 }
 async function hacer(a, x, ok) { avisar('Guardando…'); try { pintar(await api(a, x)); avisar(ok, 'ok'); return true; } catch (e) { avisar(limpio(e), 'mal'); } }
 $('f').onsubmit = async e => { e.preventDefault(); if (await hacer('tomaAdminContador', { nombre: $('nombre').value, email: $('email').value, hasta: $('hasta').value }, $('nombre').value + ' ya puede contar.')) $('nombre').value = $('email').value = ''; };

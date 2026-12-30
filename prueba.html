@@ -241,6 +241,7 @@
           <button class="btn-primary btn-naranja" id="btn-login" onclick="iniciarLogin()">
             <span id="btn-login-text">🔐 Ingresar con Google</span>
           </button>
+          <button class="btn-primary" style="font-size:13px;background:var(--azul-claro);" onclick="abrirContadores()">👥 Agregar o sacar contadores</button>
         </div>
       </div>
       <div id="dashboard" style="display:none;">
@@ -268,6 +269,7 @@
             <button class="btn-primary" style="margin-top:0;font-size:13px;background:#5c6bc0;" onclick="abrirEscaner()">📷 Escanear QR</button>
             <button class="btn-primary" style="margin-top:0;font-size:13px;background:#546e7a;" onclick="irAPaso(1)">🔍 Buscar artículo</button>
           </div>
+          <button class="btn-primary" style="font-size:13px;background:var(--azul-claro);" onclick="abrirContadores()">👥 Agregar o sacar contadores</button>
         </div>
         <div class="card">
           <div class="card-title">🕐 Últimos movimientos</div>
@@ -663,6 +665,7 @@
   // ═══════════════════════════════════════
   //  NAVEGACIÓN
   // ═══════════════════════════════════════
+  function abrirContadores() { window.open('contadores.html', '_blank', 'noopener'); }   // personas habilitadas para contar (30-12-2026)
   function irAPaso(n) {
     if (tomadorInventario && n !== 5) { toast('Como tomador de inventario solo tienes el conteo', 'error'); return; }
     if (pasoActual === 6 && n !== 6) detenerEscanerUbicar();

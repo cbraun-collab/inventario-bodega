@@ -1,12 +1,13 @@
 <!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#003B49">
-<title>Conteo de bodega – SENERCOM</title><link rel="stylesheet" href="toma.css?v=1"><script src="https://accounts.google.com/gsi/client" async defer></script><script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js" defer></script></head><body>
+<title>Conteo de bodega – SENERCOM</title><link rel="stylesheet" href="toma.css?v=2"><script src="https://accounts.google.com/gsi/client" async defer></script><script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js" defer></script></head><body>
 <header><img src="logo.png" alt="SENERCOM"><div><b>Conteo de bodega</b><small id="amb">Inventario real</small></div></header><main>
 <div id="aviso" class="aviso" role="status" hidden></div>
-<section id="ingreso" class="card" hidden><h2>Ingresar</h2><p style="margin-bottom:14px">Entra con el correo que Carlos Braun habilitó para este inventario.</p><div id="gbtn"></div><div style="border-top:1px solid var(--borde);margin-top:18px;padding-top:6px"><p style="font-size:14px;margin-top:8px">¿Tu correo no es de Google, o el botón no funciona? Entra con un código.</p><label for="c-mail">Tu correo</label><input id="c-mail" type="email" autocomplete="email"><button class="sec" onclick="pedirCodigo()">Enviarme un código</button><div id="d-cod" hidden><label for="c-cod">Código de 6 dígitos</label><input id="c-cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button onclick="entrarCodigo()">Entrar</button></div></div></section>
+<section id="ingreso" class="card" hidden><h2>Ingresar</h2><p style="margin-bottom:14px">Entra con el correo que Carlos Braun habilitó para este inventario.</p><div id="gbtn"></div><div style="border-top:1px solid var(--borde);margin-top:18px;padding-top:6px"><p style="font-size:14px;margin-top:8px">¿Tu correo no es de Google, o el botón no funciona? Entra con un código.</p><label for="c-mail">Tu correo</label><input id="c-mail" type="email" autocomplete="email"><button class="sec" onclick="pedirCodigo()">Enviarme un código</button><div id="d-cod" hidden><label for="c-cod">Código de 6 dígitos</label><input id="c-cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button onclick="entrarCodigo()">Entrar</button></div></div><a class="lnk" data-reg href="contadores.html">Agregar o sacar contadores (solo Carlos)</a></section>
 <section id="lista" hidden><div class="card"><h2>Elige la repisa que vas a contar</h2><p id="quien" style="font-size:14px;margin-bottom:12px"></p><div id="repisas" class="grid"></div>
 <div id="otra"><label for="rep-otra">Repisa que no aparece en la lista</label><div class="fila"><input id="rep-otra" maxlength="20" placeholder="Ej.: R12"><button class="chico" onclick="abrir($('rep-otra').value)">Abrir</button></div></div>
-<button class="sec" onclick="inicio()">Actualizar</button><button class="sec" onclick="salir()">Salir</button></div></section>
+<button class="sec" onclick="inicio()">Actualizar</button><button class="sec" onclick="salir()">Salir</button><a class="lnk" data-reg href="contadores.html">Agregar o sacar contadores (solo Carlos)</a></div></section>
 <section id="contar" hidden><div class="card"><h2 id="tit"></h2><p id="sync" class="aviso" role="status"></p>
+<p id="p-papel" class="aviso ojo" hidden></p><button class="sec" id="btn-papel" onclick="papel()">Pasar una hoja de conteo en papel</button>
 <label for="nivel">Nivel (1 = abajo)</label><input id="nivel" maxlength="10" inputmode="numeric" value="1">
 <label for="buscar">Código o nombre del artículo</label><input id="buscar" autocomplete="off" placeholder="Ej.: MAT001234 o conduit 25mm"><div id="ops"></div>
 <button class="sec" id="btn-qr" onclick="qr()">Escanear QR</button><div id="lector"></div>
@@ -49,11 +50,19 @@ async function abrir(rep, recontar) {
 const pend = () => act ? act.items.filter(i => !i.ok).length : 0;
 const vigentes = () => { const m = {}; act.items.forEach(i => m[i.cod === 'SIN-CODIGO' ? i.id : i.cod + '|' + i.nivel] = i); return Object.values(m); };
 function pintar() {
-  ver('contar'); $('tit').textContent = 'Repisa ' + act.repisa; const v = vigentes().reverse();
+  ver('contar'); $('tit').textContent = 'Repisa ' + act.repisa; verPapel(); const v = vigentes().reverse();
   $('t-hechos').textContent = 'Contado en esta repisa (' + v.length + ')';
   $('hechos').innerHTML = v.map(i => '<div class="item"><div><code>' + esc(i.cod) + ' · nivel ' + esc(i.nivel) + '</code><br>' + esc(i.obs || i.desc) + '</div><strong>' + esc(String(i.cant).replace('.', ',')) + '</strong>' + (i.cod === 'SIN-CODIGO' ? '' : '<button class="chico sec" data-c="' + esc(i.cod) + '" data-n="' + esc(i.nivel) + '">Corregir</button>') + '</div>').join('') || 'Aún no hay artículos.';
   $('hechos').querySelectorAll('button').forEach(b => b.onclick = () => { $('nivel').value = b.dataset.n; elegir(catalogo.find(a => a[0] === b.dataset.c)); });
   estado();
+}
+function verPapel() { const p = $('p-papel'); p.hidden = !act.papel; p.textContent = act.papel ? 'Pasando la hoja en papel de ' + act.papel + '. Lo que guardes queda a su nombre.' : ''; $('btn-papel').textContent = act.papel ? 'Terminar con esta hoja y contar yo' : 'Pasar una hoja de conteo en papel'; }
+function papel() {
+  if (act.papel) act.papel = ''; else {
+    const n = (prompt('Nombre y apellido de quien contó en papel:') || '').replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ .'-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!n) return; if (n.split(' ').length < 2) return avisar('Escribe nombre y apellido de quien contó.', 'mal'); act.papel = n;
+  }
+  poner('act', act); avisar(''); verPapel();
 }
 function estado() { const n = pend(), s = $('sync'); s.className = 'aviso ' + (n ? 'ojo' : 'ok'); s.textContent = n ? n + ' por enviar' + (navigator.onLine ? '…' : ': sin señal, siguen guardados en este equipo') : 'Todo guardado'; }
 const plano = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
@@ -77,7 +86,7 @@ function guardar() {
   if (elegido === SIN && obs.length < 4) return avisar('Describe el artículo sin código.', 'mal');
   const ya = elegido !== SIN && vigentes().find(i => i.cod === elegido[0] && i.nivel === nivel);
   if (ya && !confirm('Ya anotaste ' + ya.cant + ' en este nivel. ¿Reemplazar por ' + t + '?')) return;
-  act.items.push({ id: 'C-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), t: new Date().toISOString(), cod: elegido[0], desc: elegido[1], nivel, cant: Number(t), obs: elegido === SIN ? obs : '' });
+  act.items.push({ id: 'C-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), t: new Date().toISOString(), cod: elegido[0], desc: elegido[1], nivel, cant: Number(t), obs: elegido === SIN ? obs : '', papel: act.papel || '' });
   poner('act', act); avisar(''); limpiar(); pintar(); $('buscar').focus(); if (pend() >= 8) enviar();
 }
 async function enviar() {
@@ -106,5 +115,6 @@ async function qr() {
 async function pedirCodigo() { const m = $('c-mail').value.trim(); if (!m) return avisar('Escribe tu correo.', 'mal'); avisar('Enviando…'); try { await api('tomaPedirCodigo', { email: m }); $('d-cod').hidden = false; $('c-cod').focus(); avisar('Si tu correo está habilitado, el código llega en un minuto. Revisa también el correo no deseado.', 'ok'); } catch (e) { avisar(limpio(e), 'mal'); } }
 async function entrarCodigo() { avisar('Entrando…'); try { sesion = await api('tomaEntrarCodigo', { email: $('c-mail').value, codigo: $('c-cod').value }, 1); poner('sesion', sesion); $('c-cod').value = ''; avisar(''); inicio(); } catch (e) { avisar(limpio(e), 'mal'); } }
 let tb; $('buscar').oninput = () => { clearTimeout(tb); tb = setTimeout(buscar, 150); }; $('cant').onkeydown = e => { if (e.key === 'Enter') guardar(); };
+if (AMB === 'REAL') document.querySelectorAll('[data-reg]').forEach(a => a.href = 'contadores.html?real=1');
 prepararGoogle(inicio); inicio();
 </script></body></html>
