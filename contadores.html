@@ -1,5 +1,5 @@
 <!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#003B49">
-<title>Contadores habilitados – SENERCOM</title><link rel="stylesheet" href="toma.css?v=1"><script src="https://accounts.google.com/gsi/client" async defer></script></head><body>
+<title>Contadores habilitados – SENERCOM</title><link rel="stylesheet" href="toma.css?v=1"><script src="https://accounts.google.com/gsi/client" async defer></script><script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script></head><body>
 <header><img src="logo.png" alt="SENERCOM"><div><b>Contadores del inventario</b><small id="amb">Inventario real</small></div></header><main>
 <div id="aviso" class="aviso" role="status" hidden></div>
 <section id="ingreso" class="card" hidden><h2>Ingresar</h2><p style="margin-bottom:14px">Página exclusiva de Carlos Braun.</p><div id="gbtn"></div></section>
@@ -8,6 +8,7 @@
 <div class="card"><h2>Personas habilitadas</h2><div id="personas"></div><button class="sec" onclick="copiar()">Copiar enlace para quienes cuentan</button></div>
 <div class="card"><h2>Repisas de esta toma</h2><p style="font-size:14px">Una por línea, tal como está rotulada.</p><label for="reps">Lista de repisas</label><textarea id="reps" rows="6"></textarea><button onclick="guardarRepisas()">Guardar lista</button></div>
 <div class="card"><h2>Avance y quién contó cada repisa</h2><p id="avance"></p><div class="scroll"><table><thead><tr><th>Repisa</th><th>Persona</th><th>Desde</th><th>Hasta</th><th>Estado</th><th>Artículos</th></tr></thead><tbody id="registro"></tbody></table></div><button class="sec" onclick="cargar()">Actualizar</button></div>
+<div class="card"><h2>Cargar el listado de artículos</h2><p style="font-size:14px">Se hace antes de contar. Primero compara y no cambia nada.</p><label for="arch">Archivo STOCK ENERO 2027 (Excel)</label><input id="arch" type="file" accept=".xlsx"><button class="sec" onclick="carga()">Comparar</button><div id="rcarga"></div></div>
 <div class="card"><h2>Diferencias y cierre</h2><button class="sec" onclick="resumen()">Ver diferencias</button><div id="res"></div></div></section>
 </main><script src="toma.js?v=1"></script><script>
 let D = null;
@@ -26,6 +27,24 @@ $('f').onsubmit = async e => { e.preventDefault(); if (await hacer('tomaAdminCon
 const guardarRepisas = () => hacer('tomaAdminRepisas', { repisas: $('reps').value.split('\n') }, 'Lista de repisas guardada.');
 async function copiar() { const u = new URL('conteo.html' + (AMB === 'REAL' ? '?real=1' : ''), location.href).href; try { await navigator.clipboard.writeText(u); avisar('Enlace copiado: ' + u, 'ok'); } catch (e) { avisar(u); } }
 const tabla = (t, cab, f) => '<h2 style="margin-top:18px">' + t + ' (' + f.length + ')</h2>' + (f.length ? '<div class="scroll"><table><tr><th>' + cab.join('</th><th>') + '</th></tr>' + f.slice(0, 300).map(x => '<tr><td>' + x.map(esc).join('</td><td>') + '</td></tr>').join('') + '</table></div>' + (f.length > 300 ? '<p>Se muestran 300.</p>' : '') : '<p>Ninguno.</p>');
+let LISTA = null;
+async function carga(ejecutar) {
+  try {
+    if (!ejecutar) {
+      const a = $('arch').files[0]; if (!a) return avisar('Elige el archivo.', 'mal'); avisar('Comparando…'); $('rcarga').innerHTML = '';
+      const w = XLSX.read(await a.arrayBuffer()), m = XLSX.utils.sheet_to_json(w.Sheets[w.SheetNames[0]], { header: 1, raw: true, defval: '' });
+      const enc = ['CodArticulo', 'Descripción Articulo', 'CodBodega', 'Nombre Bodega', 'Saldo Stock', 'Unidad'];
+      if (!m[0] || enc.some((e, i) => String(m[0][i]).trim() !== e)) return avisar('Las columnas deben ser, en este orden: ' + enc.join(', ') + '.', 'mal');
+      LISTA = m.slice(1).filter(f => f.some(x => x !== '')).map(f => enc.map((_, i) => f[i] ?? ''));
+    } else avisar('Cargando. No cierres la página…');
+    const r = await api('tomaAdminCarga', { lista: LISTA, ejecutar: ejecutar || '' }, 1, 240000);
+    if (ejecutar) { $('rcarga').innerHTML = ''; return avisar('Listado cargado y comprobado: ' + r.total + ' artículos. Respaldo: INVENTARIO_ANTES_CARGA ' + r.cargado + '.', 'ok'); }
+    avisar(''); $('rcarga').innerHTML = '<p style="margin-top:12px">El archivo trae ' + r.total + ' artículos, ' + r.conStock + ' con stock. Hoy hay ' + r.antes + '.</p>' + (r.freno ? '<p class="aviso mal">' + esc(r.freno) + ' No se puede cargar.</p>' : '')
+      + (r.malos.length ? tabla('Errores', ['Detalle'], r.malos.map(x => [x])) : '') + tabla('Cambian de código', ['Antes', 'Ahora', 'Artículo'], r.recod) + tabla('Cambian de datos', ['Código', 'Cambio'], r.cambios) + tabla('Salen de la lista', ['Código', 'Artículo', 'Stock'], r.salen) + tabla('Nuevos', ['Código', 'Artículo', 'Stock', 'Unidad'], r.nuevos)
+      + (r.contados ? '<p class="aviso ojo">Hay ' + r.contados + ' artículos con stock contado en práctica. Al cargar se borra ese dato.</p>' : '') + (r.freno ? '' : '<button class="nar" onclick="confirmarCarga()">Cargar este listado</button>');
+  } catch (e) { avisar(limpio(e), 'mal'); }
+}
+const confirmarCarga = () => { if (prompt((AMB === 'REAL' ? 'INVENTARIO REAL. ' : 'Práctica. ') + 'Se reemplaza el listado y se guarda un respaldo. Escribe CARGAR para confirmar:') === 'CARGAR') carga('CARGAR'); };
 async function resumen() {
   avisar('Comparando…'); try { const r = await api('tomaAdminResumen'); avisar('');
     $('res').innerHTML = '<p style="margin-top:12px">' + r.contados + ' artículos contados, ' + r.iguales + ' iguales al sistema.</p>' + tabla('Diferencias', ['Código', 'Artículo', 'Sistema', 'Contado', 'Diferencia', 'Dónde y quién'], r.diferencias.sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif)).map(x => [x.cod, x.desc, x.sistema, x.contado, x.dif, x.donde]))

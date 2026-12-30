@@ -33,7 +33,7 @@ function listaRepisas(d) {
 }
 async function cargarCatalogo() {
   const g = leer('catalogo', null); if (g) catalogo = g.a;
-  if (g && Date.now() - g.t < 4 * 3600000) return;
+  if (g && Date.now() - g.t < 10 * 60000) return;
   try { catalogo = (await api('tomaCatalogo')).articulos; poner('catalogo', { t: Date.now(), a: catalogo }); if (!$('contar').hidden) buscar(); } catch (e) { if (!catalogo.length) avisar('No se pudo cargar la lista de artículos: ' + limpio(e), 'mal'); }
 }
 async function abrir(rep, recontar) {
