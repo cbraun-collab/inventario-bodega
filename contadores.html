@@ -9,6 +9,7 @@
 <div class="card"><h2>Repisas de esta toma</h2><p style="font-size:14px">Una por línea, tal como está rotulada.</p><label for="reps">Lista de repisas</label><textarea id="reps" rows="6"></textarea><button onclick="guardarRepisas()">Guardar lista</button></div>
 <div class="card"><h2>Avance y quién contó cada repisa</h2><p id="avance"></p><div class="scroll"><table><thead><tr><th>Repisa</th><th>Persona</th><th>Desde</th><th>Hasta</th><th>Estado</th><th>Artículos</th></tr></thead><tbody id="registro"></tbody></table></div><button class="sec" onclick="cargar()">Actualizar</button></div>
 <div class="card"><h2>Cargar el listado de artículos</h2><p style="font-size:14px">Se hace antes de contar. Primero compara y no cambia nada.</p><label for="arch">Archivo STOCK ENERO 2027 (Excel)</label><input id="arch" type="file" accept=".xlsx"><button class="sec" onclick="carga()">Comparar</button><div id="rcarga"></div></div>
+<div class="card" id="c-ensayo" hidden><h2>Ensayo: todos cuentan la misma repisa</h2><p style="font-size:14px">Solo en práctica. Agrega a la lista de repisas «ENSAYO 1», «ENSAYO 2»… una por persona.</p><button class="sec" onclick="ensayo()">Comparar resultados</button><div id="rens"></div></div>
 <div class="card"><h2>Diferencias y cierre</h2><button class="sec" onclick="resumen()">Ver diferencias</button><div id="res"></div></div></section>
 </main><script src="toma.js?v=1"></script><script>
 let D = null;
@@ -45,6 +46,18 @@ async function carga(ejecutar) {
   } catch (e) { avisar(limpio(e), 'mal'); }
 }
 const confirmarCarga = () => { if (prompt((AMB === 'REAL' ? 'INVENTARIO REAL. ' : 'Práctica. ') + 'Se reemplaza el listado y se guarda un respaldo. Escribe CARGAR para confirmar:') === 'CARGAR') carga('CARGAR'); };
+$('c-ensayo').hidden = AMB === 'REAL';
+async function ensayo() {
+  avisar('Comparando…'); try { const r = await api('tomaAdminEnsayo'); avisar('');
+    $('rens').innerHTML = !r.personas.length ? '<p style="margin-top:12px">Todavía no hay conteos de ensayo.</p>' : '<p style="margin-top:12px">' + r.iguales + ' de ' + r.filas.length + ' artículos iguales entre las ' + r.personas.length + ' personas. Un guion significa que no lo anotó.</p>'
+      + tabla('Resultado por artículo', ['Código', 'Artículo', 'Nivel', 'Resultado'].concat(r.personas), r.filas.map(f => [f.cod, f.desc, f.nivel, f.igual ? 'Igual' : 'Distinto'].concat(f.v.map(x => x === '' ? '–' : x)))) + tabla('Minutos', ['Persona', 'Minutos'], r.personas.map((p, i) => [p, r.minutos[i] || 'Sin terminar']))
+      + tabla('Sin código', ['Persona', 'Nivel', 'Cantidad', 'Descripción'], r.sinCodigo) + '<button class="nar" onclick="borrarEnsayo()">Borrar el ensayo</button>';
+  } catch (e) { avisar(limpio(e), 'mal'); }
+}
+async function borrarEnsayo() {
+  if (prompt('Se borran solo los conteos y las repisas ENSAYO de práctica. No se puede deshacer.\nEscribe BORRAR para confirmar:') !== 'BORRAR') return; avisar('Borrando…');
+  try { const r = await api('tomaAdminEnsayoBorrar', { confirmar: 'BORRAR' }, 1, 90000); $('rens').innerHTML = ''; await cargar(); avisar('Ensayo borrado: ' + r.conteos + ' conteos y ' + r.turnos + ' turnos de repisa.', 'ok'); } catch (e) { avisar(limpio(e), 'mal'); }
+}
 async function resumen() {
   avisar('Comparando…'); try { const r = await api('tomaAdminResumen'); avisar('');
     $('res').innerHTML = '<p style="margin-top:12px">' + r.contados + ' artículos contados, ' + r.iguales + ' iguales al sistema.</p>' + tabla('Diferencias', ['Código', 'Artículo', 'Sistema', 'Contado', 'Diferencia', 'Dónde y quién'], r.diferencias.sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif)).map(x => [x.cod, x.desc, x.sistema, x.contado, x.dif, x.donde]))
