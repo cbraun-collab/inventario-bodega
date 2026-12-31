@@ -606,8 +606,9 @@
   // ═══════════════════════════════════════
   //  INICIALIZACIÓN
   // ═══════════════════════════════════════
+  function hoyISO() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
   document.addEventListener('DOMContentLoaded', () => {
-    const hoy = new Date().toISOString().split('T')[0];
+    const hoy = hoyISO();
     document.getElementById('rec-fecha').value = hoy;
     document.getElementById('dev-fecha').value = hoy;
     window.addEventListener('offline', () => document.body.classList.add('offline'));
@@ -945,22 +946,22 @@
   async function cargarUltimosMovimientos() {
     if (!accessToken) return;
     try {
-      const url = 'https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.SHEET_ID + '/values/HISTORIAL!A2:G20';
+      const url = 'https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.SHEET_ID + '/values/HISTORIAL!A2:I';
       const res = await fetch(url, { headers: { Authorization: 'Bearer ' + accessToken } });
       if (!res.ok) { document.getElementById('ultimos-movimientos').innerHTML = '<div class="empty-state"><div class="empty-icon">📋</div><p>Sin movimientos aún</p></div>'; return; }
       const data = await res.json();
-      const rows = (data.values || []).slice(0,8);
+      const rows = (data.values || []).slice(-8).reverse();   // los más recientes primero
       if (rows.length === 0) { document.getElementById('ultimos-movimientos').innerHTML = '<div class="empty-state"><div class="empty-icon">📋</div><p>Sin movimientos aún</p></div>'; return; }
       document.getElementById('ultimos-movimientos').innerHTML = rows.map(r => {
-        const tipo = r[2] || 'MOV';
+        const tipo = r[3] || 'MOV';
         const esEntrada = tipo === 'RECEPCION';
         const esConteo = tipo === 'CONTEO';
         const icono = esConteo ? '📋' : esEntrada ? '📦' : '↩️';
         const cls = esEntrada || esConteo ? 'entrada' : 'salida';
         return '<div class="mov-item"><div class="mov-icono">' + icono + '</div>'
-          + '<div class="mov-info"><div class="mov-desc">' + (r[1] || 'Sin nombre') + '</div>'
-          + '<div class="mov-fecha">' + (r[0] || '') + ' — ' + (r[5] || '') + '</div></div>'
-          + '<div class="mov-cant ' + cls + '">' + (esEntrada ? '+' : '') + (r[3] || 0) + '</div></div>';
+          + '<div class="mov-info"><div class="mov-desc">' + (r[2] || 'Sin nombre') + '</div>'
+          + '<div class="mov-fecha">' + (r[0] || '') + ' — ' + (r[7] || '') + '</div></div>'
+          + '<div class="mov-cant ' + cls + '">' + (esEntrada ? '+' : '') + ((esConteo ? r[5] : r[6]) || 0) + '</div></div>';
       }).join('');
     } catch(e) {
       document.getElementById('ultimos-movimientos').innerHTML = '<div class="empty-state"><div class="empty-icon">📋</div><p>Sin movimientos aún</p></div>';
@@ -1134,7 +1135,7 @@
     const usuario = nombreUsuario();
     const tablet = nombreTablet();
     const fecha = new Date();
-    const fechaStr = fecha.toLocaleDateString('es-CL') + ' ' + fecha.toLocaleTimeString('es-CL', {hour:'2-digit',minute:'2-digit'});
+    const fechaStr = hoyISO() + ' ' + fecha.toTimeString().slice(0, 5);   // así la planilla la guarda como fecha; con «a. m.» quedaba como texto (30-12-2026)
     guardandoConteo = true;
     try {
       // la repisa debe seguir siendo de esta tablet (o estar libre si se cuenta fuera de una repisa abierta)
@@ -1162,12 +1163,12 @@
       if (!a.repisa) updates.push({ range: 'INVENTARIO!F' + a.rowNum + ':G' + a.rowNum, values: [[repisa, nivel]] });
       await batchUpdate(updates);
       const detalleUbic = ubic.map(c => c.repisa + (c.nivel ? '-' + c.nivel : '') + '=' + c.cantidad).join(', ');
-      await appendRow('HISTORIAL', [fechaStr, a.nombre, 'CONTEO', cantidad, cod, usuario, 'En ' + repisa + (nivel ? '-' + nivel : '') + ' (' + tablet + ') · total contado ' + total + ' [' + detalleUbic + '] | Stock ant: ' + a.stockAnterior + ' | Dif: ' + diferencia]);
+      await appendRow('HISTORIAL', [fechaStr, cod, a.nombre, 'CONTEO', a.stockAnterior, total, diferencia, usuario, 'Contó ' + cantidad + ' en ' + repisa + (nivel ? '-' + nivel : '') + ' (' + tablet + ') · total contado ' + total + ' [' + detalleUbic + '] | Stock ant: ' + a.stockAnterior + ' | Dif: ' + diferencia]);
       if (diferencia !== 0) {
         await appendRow('LOG_DIFERENCIAS', [fechaStr, cod, a.nombre, a.stockAnterior, total, diferencia, difPct, usuario, '', estado, 'Ubicaciones: ' + detalleUbic]);
       }
       if (contarFotoBlob) {
-        const fotoNombre = 'INV_' + cod + '_' + fecha.toISOString().split('T')[0].replace(/-/g,'') + '.jpg';
+        const fotoNombre = 'INV_' + cod + '_' + hoyISO().replace(/-/g,'') + '.jpg';
         const fotoRes = await subirFoto(contarFotoBlob, fotoNombre);
         if (fotoRes && fotoRes.id) await updateCell('INVENTARIO!M' + a.rowNum, 'https://drive.google.com/file/d/' + fotoRes.id);
       }
@@ -1411,8 +1412,10 @@
           { range: 'INVENTARIO!L' + articulo.rowNum, values: [[precioUnit * cantidad]] },
         ]);
       }
-      await appendRow('RECEPCIONES', [fecha, cod, articulo ? articulo.nombre : '', cantidad, articulo ? articulo.unidad : 'UN', guia, proveedor, precioUnit || '', usuario, obs, new Date().toLocaleString('es-CL')]);
-      await appendRow('HISTORIAL', [fecha, articulo ? articulo.nombre : cod, 'RECEPCION', cantidad, cod, usuario, obs]);
+      // Mismo orden que los títulos de la planilla: el análisis bimestral busca el código por su columna (30-12-2026).
+      const stockAntes = articulo ? stockVigente(articulo) : '';
+      await appendRow('RECEPCIONES', [fecha, guia, proveedor, cod, articulo ? articulo.nombre : '', cantidad, articulo ? articulo.unidad : 'UN', precioUnit || '', precioUnit ? precioUnit * cantidad : '', usuario, '', '', obs]);
+      await appendRow('HISTORIAL', [fecha, cod, articulo ? articulo.nombre : cod, 'RECEPCION', stockAntes, articulo ? stockAntes + cantidad : '', cantidad, usuario, obs]);
       if (articulo) {
         const nuevoStock = stockVigente(articulo) + cantidad;
         await updateCell('INVENTARIO!I' + articulo.rowNum, nuevoStock);
@@ -1453,7 +1456,7 @@
     recFotoBlob = null;
     document.getElementById('btn-guardar-recepcion').disabled = false;
     document.getElementById('btn-guardar-recepcion').innerHTML = '✅ Confirmar recepción';
-    document.getElementById('rec-fecha').value = new Date().toISOString().split('T')[0];
+    document.getElementById('rec-fecha').value = hoyISO();
   }
  
   // ═══════════════════════════════════════
@@ -1483,9 +1486,11 @@
       const estado = document.getElementById('dev-estado').value;
       const obs = document.getElementById('dev-obs').value;
       const usuario = nombreUsuario();
-      await appendRow('DEVOLUCIONES', [fecha, cod, articulo ? articulo.nombre : '', cantidad, articulo ? articulo.unidad : 'UN', obra, responsable, estado, usuario, obs, new Date().toLocaleString('es-CL')]);
-      await appendRow('HISTORIAL', [fecha, articulo ? articulo.nombre : cod, 'DEVOLUCION', cantidad, cod, usuario, obs]);
-      if (articulo) {
+      const stockAntes = articulo ? stockVigente(articulo) : '';
+      await appendRow('DEVOLUCIONES', [fecha, obra, responsable, cod, articulo ? articulo.nombre : '', cantidad, articulo ? articulo.unidad : 'UN', estado, '', usuario, '', obs]);
+      const suma = estado === 'Dañado' ? 0 : cantidad;   // dañado queda registrado, pero no suma stock (igual que en Control Compras)
+      await appendRow('HISTORIAL', [fecha, cod, articulo ? articulo.nombre : cod, suma ? 'DEVOLUCION' : 'DEVOLUCION DAÑADA', stockAntes, articulo ? stockAntes + suma : '', suma, usuario, obs]);
+      if (articulo && suma) {
         const nuevoStock = stockVigente(articulo) + cantidad;
         await updateCell('INVENTARIO!I' + articulo.rowNum, nuevoStock);
         articulo.stockNuevo = nuevoStock; articulo.tieneStockNuevo = true;
@@ -1496,7 +1501,7 @@
       document.getElementById('devolucion-resultado').innerHTML =
         '<div class="upload-status success" style="background:#fff3ee;"><div class="upload-icon">✅</div>'
         + '<div class="upload-msg">Devolución registrada</div>'
-        + '<div class="upload-sub">' + (articulo ? articulo.nombre : 'Artículo') + ' · +' + cantidad + ' devuelto(s)</div></div>'
+        + '<div class="upload-sub">' + (articulo ? articulo.nombre : 'Artículo') + ' · ' + (suma ? '+' + cantidad + ' devuelto(s)' : cantidad + ' dañado(s): no suma stock') + '</div></div>'
         + '<button class="btn-primary btn-naranja" onclick="nuevaDevolucion()">+ Nueva devolución</button>'
         + '<button class="btn-secondary" onclick="irAPaso(0)">← Volver al inicio</button>';
       toast('✅ Devolución registrada', 'success');
@@ -1517,7 +1522,7 @@
     devFotoBlob = null;
     document.getElementById('btn-guardar-devolucion').disabled = false;
     document.getElementById('btn-guardar-devolucion').innerHTML = '✅ Confirmar devolución';
-    document.getElementById('dev-fecha').value = new Date().toISOString().split('T')[0];
+    document.getElementById('dev-fecha').value = hoyISO();
     devSel = null; devLineas = []; document.getElementById('dev-egr-filtro').value = '';
     document.getElementById('dev-obra').dataset.cargada = '';
     document.getElementById('dev-egr-sel').style.display = 'none';
@@ -1596,8 +1601,8 @@
       if (!r.ok) throw new Error(r.error || 'Control Compras no guardó la devolución');
       const nota = r.idDevolucion + ' contra ' + l.idEntrega + ' (' + l.nReq + ')' + (obs ? ' · ' + obs : '');
       try {
-        await appendRow('DEVOLUCIONES', [fecha, l.codigo, l.descripcion, cantidad, l.unidad || 'UN', obraSel.codigo + ' ' + obraSel.nombre, responsable, estado, usuario, nota, new Date().toLocaleString('es-CL')]);
-        await appendRow('HISTORIAL', [fecha, l.descripcion, estado === 'Dañado' ? 'DEVOLUCION DAÑADA' : 'DEVOLUCION', cantidad, l.codigo, usuario, nota]);
+        await appendRow('DEVOLUCIONES', [fecha, obraSel.codigo + ' ' + obraSel.nombre, responsable, l.codigo, l.descripcion, cantidad, l.unidad || 'UN', estado, '', usuario, '', nota]);
+        await appendRow('HISTORIAL', [fecha, l.codigo, l.descripcion, estado === 'Dañado' ? 'DEVOLUCION DAÑADA' : 'DEVOLUCION', '', '', estado === 'Dañado' ? 0 : cantidad, usuario, nota]);
         if (devFotoBlob) await subirFoto(devFotoBlob, r.idDevolucion + '_' + l.codigo + '.jpg');
       } catch (e2) { toast('La devolución quedó en Control Compras (' + r.idDevolucion + '), pero no se pudo anotar en el historial de esta app: ' + e2.message, 'error'); }
       document.getElementById('devolucion-form').style.display = 'none';
