@@ -15,9 +15,10 @@
 <label for="cant" id="l-cant">Cantidad contada</label><input id="cant" inputmode="decimal" autocomplete="off"><button class="ver" onclick="guardar()">Guardar y seguir</button><button class="sec" onclick="limpiar()">Cancelar</button></div>
 <button class="sec" id="btn-sin" onclick="sinCodigo()">No encuentro el código</button></div>
 <div class="card"><h2 id="t-hechos">Contado en esta repisa</h2><div id="hechos"></div><button class="nar" id="btn-fin" onclick="terminar()">Terminé esta repisa</button><button class="sec" onclick="soltar()">Dejarla para otra persona</button></div></section>
-</main><script src="toma.js?v=1"></script><script>
+</main><script src="toma.js?v=1"></script><script src="viejos.js?v=1"></script><script>
 let catalogo = [], act = leer('act', null), elegido = null, enviando = false, cam = null;
 const ver = id => document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== id);
+const ANT = AMB === 'PRUEBAS' && typeof VIEJOS === 'object' ? VIEJOS : {};   // etiquetas antiguas: solo en práctica (Carlos, 31-12-2026)
 const SIN = ['SIN-CODIGO', 'Artículo sin código', 'UN'];
 async function inicio() {
   if (!sesion) return mostrarIngreso();
@@ -69,12 +70,25 @@ const plano = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCas
 function buscar() {
   const q = plano($('buscar').value).split(/\s+/).filter(Boolean); if (!q.length) { $('ops').innerHTML = ''; return; }
   const r = []; for (const a of catalogo) { const t = plano(a[0] + ' ' + a[1]); if (q.every(p => t.includes(p))) { r.push(a); if (r.length === 25) break; } }
+  if (q.length === 1 && Object.hasOwn(ANT, q[0])) return leido(q[0]);
   $('ops').innerHTML = r.map((a, i) => '<button class="op" data-i="' + i + '"><code>' + esc(a[0]) + '</code>' + esc(a[1]) + '</button>').join('') || '<p style="padding:8px">Sin resultados.</p>';
   $('ops').querySelectorAll('button').forEach(b => b.onclick = () => elegir(r[b.dataset.i]));
 }
-function elegir(a) {
+// Código leído de una etiqueta (o escrito completo). Si es de las antiguas, traduce solo cuando no hay duda; si la hay, elige la persona.
+function leido(c) {
+  const a = catalogo.find(x => x[0] === c), hay = Object.hasOwn(ANT, c), v = hay ? ANT[c] : [], dest = [].concat(v), cand = dest.map(x => catalogo.find(k => k[0] === x)).filter(Boolean);
+  limpiar();
+  if (!hay) { if (a) { avisar(''); return elegir(a); } return avisar('El código ' + c + ' no está en la lista. Busca el artículo por su nombre.', 'mal'); }
+  if (typeof v === 'string' && !a && cand.length) { avisar(''); return elegir(cand[0], c); }
+  const ops = (a ? [[a, '']] : []).concat(cand.map(x => [x, c]));
+  if (!ops.length) return avisar('Etiqueta antigua ' + c + (dest.length ? ': su código nuevo ' + dest.join(' o ') + ' no está en la lista cargada.' : ': no tiene un código nuevo equivalente.') + ' Busca el artículo por su nombre.', 'mal');
+  avisar((a && cand.length ? 'El código ' + c + ' está en una etiqueta antigua y en una nueva, de artículos distintos.' : 'Etiqueta antigua ' + c + ', con equivalencia por confirmar.') + ' Compara el nombre con el artículo que tienes delante y elige.', 'ojo');
+  $('ops').innerHTML = ops.map((o, i) => '<button class="op" data-i="' + i + '"><code>' + esc(o[0][0]) + '</code>' + esc(o[0][1]) + '<small style="display:block">' + (o[1] ? 'Etiqueta antigua ' + esc(c) + ' = código nuevo ' + esc(o[0][0]) : 'Etiqueta nueva') + '</small></button>').join('') + '<button class="op" data-i="-1">Ninguno de estos: buscar por nombre</button>';
+  $('ops').querySelectorAll('button').forEach(b => b.onclick = () => { const o = ops[b.dataset.i]; avisar(''); if (o) return elegir(o[0], o[1]); limpiar(); $('buscar').focus(); });
+}
+function elegir(a, ant) {
   if (!a) return; elegido = a; const sin = a === SIN; $('ops').innerHTML = ''; $('elegido').hidden = false; $('btn-sin').hidden = true; $('d-obs').hidden = !sin;
-  $('art').innerHTML = sin ? '<b>Artículo sin código</b>' : '<b>' + esc(a[0]) + '</b><br>' + esc(a[1]); $('l-cant').textContent = 'Cantidad contada' + (sin ? '' : ' (' + a[2] + ')') + '. Si no queda nada, escribe 0';
+  $('art').innerHTML = sin ? '<b>Artículo sin código</b>' : '<b>' + (ant ? 'Etiqueta antigua ' + esc(ant) + ' = código nuevo ' : '') + esc(a[0]) + '</b><br>' + esc(a[1]); $('l-cant').textContent = 'Cantidad contada' + (sin ? '' : ' (' + a[2] + ')') + '. Si no queda nada, escribe 0';
   $('cant').value = ''; $(sin ? 'obs' : 'cant').focus();
 }
 const sinCodigo = () => elegir(SIN);
@@ -109,7 +123,7 @@ function salir() { if (act) return avisar('Termina o deja la repisa antes de sal
 async function qr() {
   if (cam) { try { await cam.stop(); } catch (e) {} cam = null; $('lector').innerHTML = ''; $('btn-qr').textContent = 'Escanear QR'; return; }
   if (!window.Html5Qrcode) return avisar('El lector no cargó. Busca el código escribiéndolo.', 'mal'); cam = new Html5Qrcode('lector');
-  try { await cam.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 220, height: 220 } }, async t => { const m = String(t).toUpperCase().match(/(MAT|HER|[A-Z]{2,5})\d{3,8}/); if (!m || !cam) return; await qr(); const a = catalogo.find(x => x[0] === m[0]); if (a) elegir(a); else avisar('El código ' + m[0] + ' no está en la lista.', 'mal'); }, () => {}); $('btn-qr').textContent = 'Cerrar cámara'; }
+  try { await cam.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 220, height: 220 } }, async t => { const m = String(t).toUpperCase().match(/(MAT|HER|[A-Z]{2,5})\d{3,8}/); if (!m || !cam) return; await qr(); leido(m[0]); }, () => {}); $('btn-qr').textContent = 'Cerrar cámara'; }
   catch (e) { cam = null; avisar('No se pudo abrir la cámara. Escribe el código.', 'mal'); }
 }
 async function pedirCodigo() { const m = $('c-mail').value.trim(); if (!m) return avisar('Escribe tu correo.', 'mal'); avisar('Enviando…'); try { await api('tomaPedirCodigo', { email: m }); $('d-cod').hidden = false; $('c-cod').focus(); avisar('Si tu correo está habilitado, el código llega en un minuto. Revisa también el correo no deseado.', 'ok'); } catch (e) { avisar(limpio(e), 'mal'); } }
