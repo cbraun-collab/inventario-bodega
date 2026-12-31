@@ -14,7 +14,7 @@
 <div class="card" data-admin><h2>Diferencias y cierre</h2><button class="sec" onclick="resumen()">Ver diferencias</button><div id="res"></div></div></section>
 </main><script src="toma.js?v=1"></script><script>
 let D = null;
-const INICIO = '2027-01-04', FIN = '2027-01-08';   // inventario programado (Carlos)
+const INICIO = '2027-01-11', FIN = '2027-01-15';   // inventario programado (Carlos)
 const corta = f => !!f && f < INICIO;
 const revisarFecha = () => { const f = $('hasta').value; $('av-hasta').hidden = !corta(f); if (corta(f)) $('av-hasta').textContent = 'Con esta fecha no podrá contar el inventario, que parte el ' + fechaCL(INICIO) + '.'; };
 if (new Date().toLocaleDateString('sv') <= FIN) $('hasta').value = FIN;
