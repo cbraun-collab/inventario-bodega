@@ -15,7 +15,7 @@
 <label for="cant" id="l-cant">Cantidad contada</label><input id="cant" inputmode="decimal" autocomplete="off"><button class="ver" onclick="guardar()">Guardar y seguir</button><button class="sec" onclick="limpiar()">Cancelar</button></div>
 <button class="sec" id="btn-sin" onclick="sinCodigo()">No encuentro el código</button></div>
 <div class="card"><h2 id="t-hechos">Contado en esta repisa</h2><div id="hechos"></div><button class="nar" id="btn-fin" onclick="terminar()">Terminé esta repisa</button><button class="sec" onclick="soltar()">Dejarla para otra persona</button></div></section>
-</main><script src="toma.js?v=1"></script><script src="viejos.js?v=1"></script><script>
+</main><script src="toma.js?v=1"></script><script src="viejos.js?v=2"></script><script>
 let catalogo = [], act = leer('act', null), elegido = null, enviando = false, cam = null;
 const ver = id => document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== id);
 const ANT = AMB === 'PRUEBAS' && typeof VIEJOS === 'object' ? VIEJOS : {};   // etiquetas antiguas: solo en práctica (Carlos, 31-12-2026)
